@@ -13,7 +13,8 @@ WAREHOUSE_ID     = os.getenv("SQL_WAREHOUSE_ID", "b868e84cedeb4262")
 PIPELINE_JOB_ID  = int(os.getenv("PIPELINE_JOB_ID", "0"))
 DATA_INIT_JOB_ID = int(os.getenv("DATA_INIT_JOB_ID", "0"))
 GENIE_SPACE_NAME = "GEFS Forecast Analytics"
-GENIE_SPACE_ID   = os.getenv("GENIE_SPACE_ID", "01f1f3d93bb114d6b9e6b32aabdb42c3")
+GENIE_SPACE_ID   = (os.getenv("DATABRICKS_GENIE_SPACE_ID")
+                    or os.getenv("GENIE_SPACE_ID", "01f1f3d93bb114d6b9e6b32aabdb42c3"))
 
 TBL_STATS  = f"{CATALOG}.{SCHEMA}.country_stats"
 LOG_PATH   = "/tmp/gefs_app.log"

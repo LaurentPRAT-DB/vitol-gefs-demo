@@ -24,7 +24,7 @@ resources:
     sql_warehouse:
       id: b868e84cedeb4262
       permission: CAN_USE
-  - name: gefs-genie-room
-    genie_room:
+  - name: gefs-genie-space
+    genie_space:
       id: "01f1f3d93bb114d6b9e6b32aabdb42c3"
-      permission: CAN_USE
+      permission: CAN_RUN
