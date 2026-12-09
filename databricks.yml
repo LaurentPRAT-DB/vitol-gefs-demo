@@ -4,13 +4,13 @@ bundle:
 variables:
   catalog:
     description: Unity Catalog catalog name
-    default: vitol_demo
+    default: serverless_stable_3n0ihb_catalog
   schema:
     description: UC schema name
     default: gefs
-  cluster_policy_id:
-    description: Cluster policy id (optional)
-    default: ""
+  warehouse_id:
+    description: SQL warehouse ID for the app
+    default: b868e84cedeb4262
 
 targets:
   dev:
@@ -20,106 +20,111 @@ targets:
   prod:
     mode: production
 
+workspace:
+  # DABs uploads all files in the bundle to ${workspace.file_path}
+  # The init script lands at ${workspace.file_path}/init_scripts/install_gefs_deps.sh
+
 resources:
 
-  # ── Notebooks uploaded to workspace ─────────────────────────────────────
-  # (uploaded via `databricks bundle deploy`)
-
-  # ── Pipeline Job ──────────────────────────────────────────────────────────
+  # ── Pipeline Job ──────────────────────────────────────────────────────────────
   jobs:
     gefs_pipeline:
-      name: "GEFS Forecast Pipeline"
-      description: "End-to-end NOAA GEFS ingestion and country stats computation"
+      name: "[VITOL] GEFS Forecast Pipeline"
+      description: >
+        End-to-end NOAA GEFS ingestion and country statistics.
+        Reads GRIB2 files from s3://noaa-gefs-pds (public) → Delta tables
+        in ${var.catalog}.${var.schema}.
 
-      tasks:
-        - task_key: ingest_countries
-          notebook_task:
-            notebook_path: notebooks/01_ingest_countries
-            base_parameters:
-              catalog: "${var.catalog}"
-              schema:  "${var.schema}"
+      # ── Shared cluster template (referenced below) ──────────────────────────
+      job_clusters:
+        - job_cluster_key: gefs_cluster
           new_cluster:
             spark_version: 15.4.x-scala2.12
-            node_type_id:  i3.xlarge
-            num_workers:   2
+            node_type_id:  i3.2xlarge
+            num_workers:   4
+            spark_conf:
+              spark.sql.shuffle.partitions: "200"
+              spark.databricks.delta.autoCompact.enabled: "true"
             init_scripts:
+              # DABs uploads this file; path resolves to workspace root
               - workspace:
-                  destination: /init_scripts/install_gefs_deps.sh
+                  destination: ${workspace.file_path}/init_scripts/install_gefs_deps.sh
             spark_env_vars:
               PYSPARK_PYTHON: /databricks/python3/bin/python3
 
-        - task_key: build_grid_map
-          depends_on:
-            - task_key: ingest_countries
+      tasks:
+        - task_key: ingest_countries
+          job_cluster_key: gefs_cluster
           notebook_task:
-            notebook_path: notebooks/02_build_grid_map
+            notebook_path: notebooks/01_ingest_countries.py
             base_parameters:
               catalog: "${var.catalog}"
               schema:  "${var.schema}"
-          new_cluster:
-            spark_version: 15.4.x-scala2.12
-            node_type_id:  i3.2xlarge
-            num_workers:   4
-            init_scripts:
-              - workspace:
-                  destination: /init_scripts/install_gefs_deps.sh
+
+        - task_key: build_grid_map
+          depends_on: [{task_key: ingest_countries}]
+          job_cluster_key: gefs_cluster
+          notebook_task:
+            notebook_path: notebooks/02_build_grid_map.py
+            base_parameters:
+              catalog: "${var.catalog}"
+              schema:  "${var.schema}"
 
         - task_key: ingest_gefs
-          depends_on:
-            - task_key: build_grid_map
-          notebook_task:
-            notebook_path: notebooks/03_ingest_gefs
-            base_parameters:
-              catalog: "${var.catalog}"
-              schema:  "${var.schema}"
+          depends_on: [{task_key: build_grid_map}]
           new_cluster:
             spark_version: 15.4.x-scala2.12
             node_type_id:  i3.2xlarge
-            # One executor per GRIB2 file for maximum parallelism
+            # One executor per GRIB2 file maximises parallelism
             num_workers:   6
-            init_scripts:
-              - workspace:
-                  destination: /init_scripts/install_gefs_deps.sh
             spark_conf:
               spark.sql.shuffle.partitions: "200"
-
-        - task_key: compute_stats
-          depends_on:
-            - task_key: ingest_gefs
+            init_scripts:
+              - workspace:
+                  destination: ${workspace.file_path}/init_scripts/install_gefs_deps.sh
+            spark_env_vars:
+              PYSPARK_PYTHON: /databricks/python3/bin/python3
           notebook_task:
-            notebook_path: notebooks/04_compute_stats
+            notebook_path: notebooks/03_ingest_gefs.py
             base_parameters:
               catalog: "${var.catalog}"
               schema:  "${var.schema}"
-          new_cluster:
-            spark_version: 15.4.x-scala2.12
-            node_type_id:  i3.xlarge
-            num_workers:   4
+
+        - task_key: compute_stats
+          depends_on: [{task_key: ingest_gefs}]
+          job_cluster_key: gefs_cluster
+          notebook_task:
+            notebook_path: notebooks/04_compute_stats.py
+            base_parameters:
+              catalog: "${var.catalog}"
+              schema:  "${var.schema}"
+
+        - task_key: validate
+          depends_on: [{task_key: compute_stats}]
+          job_cluster_key: gefs_cluster
+          notebook_task:
+            notebook_path: notebooks/06_validate.py
+            base_parameters:
+              catalog: "${var.catalog}"
+              schema:  "${var.schema}"
 
       email_notifications:
         on_failure:
-          - "${workspace.current_user.userName}"
+          - laurent.prat@databricks.com
 
       timeout_seconds: 7200
       max_concurrent_runs: 1
 
-    gefs_pipeline_serverless:
-      name: "GEFS Forecast Pipeline (Serverless)"
-      description: "Serverless variant — skips GRIB2 parsing (no eccodes on serverless)"
-      tasks:
-        - task_key: compute_stats_only
-          notebook_task:
-            notebook_path: notebooks/04_compute_stats
-            base_parameters:
-              catalog: "${var.catalog}"
-              schema:  "${var.schema}"
-          environment_key: default
-      environments:
-        - environment_key: default
-          spec:
-            client: "1"
+      # ── Permissions ─────────────────────────────────────────────────────────
+      permissions:
+        - level: CAN_VIEW
+          group_name: users
+        - level: CAN_MANAGE_RUN
+          user_name: laurent.prat@databricks.com
+        - level: CAN_MANAGE_RUN
+          service_principal_name: ${resources.apps.gefs_explorer.service_principal_client_id}
 
-  # ── Databricks App ────────────────────────────────────────────────────────
+  # ── Databricks App (Streamlit) ────────────────────────────────────────────
   apps:
     gefs_explorer:
       name: gefs-explorer
@@ -127,12 +132,12 @@ resources:
       source_code_path: app
 
       resources:
-        - name: sql-warehouse
+        - name: gefs-sql-warehouse
           sql_warehouse:
-            id:         ""   # filled in by `databricks bundle deploy --var ...`
+            id: "${var.warehouse_id}"
             permission: CAN_USE
 
         - name: gefs-pipeline-job
           job:
-            id:         ""   # filled in after first deploy
+            id: ${resources.jobs.gefs_pipeline.id}
             permission: CAN_MANAGE_RUN

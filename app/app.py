@@ -9,7 +9,7 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.jobs import RunLifeCycleState, RunResultState
 
 # ── Config ──────────────────────────────────────────────────────────────────
-CATALOG         = os.getenv("CATALOG", "vitol_demo")
+CATALOG         = os.getenv("CATALOG", "serverless_stable_3n0ihb_catalog")
 SCHEMA          = os.getenv("SCHEMA", "gefs")
 GENIE_SPACE_ID  = os.getenv("GENIE_SPACE_ID", "")   # set after setup_genie.py
 PIPELINE_JOB_ID = int(os.getenv("PIPELINE_JOB_ID", "0"))  # set after DABs deploy
@@ -43,27 +43,34 @@ def get_client():
 
 w = get_client()
 
+@st.cache_data(ttl=600)
+def _get_warehouse_id() -> str:
+    # Prefer explicit env var, then find a running warehouse
+    env_wh = os.getenv("SQL_WAREHOUSE_ID", "")
+    if env_wh:
+        return env_wh
+    warehouses = list(w.warehouses.list())
+    # prefer RUNNING
+    for wh in warehouses:
+        if wh.state and wh.state.value == "RUNNING":
+            return wh.id
+    if warehouses:
+        return warehouses[0].id
+    raise RuntimeError("No SQL warehouses found")
+
 # ── SQL helpers ──────────────────────────────────────────────────────────────
 @st.cache_data(ttl=120)
 def run_sql(query: str) -> pd.DataFrame:
-    rows, schema = [], None
+    wh_id = _get_warehouse_id()
     result = w.statement_execution.execute_statement(
-        warehouse_id=_get_warehouse_id(),
+        warehouse_id=wh_id,
         statement=query,
         wait_timeout="50s",
     )
-    if result.result and result.result.data_array:
+    if result.result and result.result.data_array and result.manifest:
         cols = [c.name for c in result.manifest.schema.columns]
         return pd.DataFrame(result.result.data_array, columns=cols)
     return pd.DataFrame()
-
-@st.cache_data(ttl=300)
-def _get_warehouse_id() -> str:
-    for wh in w.warehouses.list():
-        if wh.state and wh.state.value == "RUNNING":
-            return wh.id
-    # fall back to first
-    return next(iter(w.warehouses.list())).id
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 st.sidebar.image("https://www.databricks.com/wp-content/uploads/2024/06/databricks-logo.svg", width=160)

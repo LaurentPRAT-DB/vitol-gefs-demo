@@ -76,3 +76,22 @@ display(
          .select("country_name").distinct()
          .orderBy("country_name")
 )
+
+# COMMAND ----------
+# DBTITLE 1,Grant read access — app SP and all workspace users
+# Grant USE CATALOG on lg_sandbox to all workspace users so the app SP can query
+# (lg_sandbox is a shared sandbox; these grants are intentionally broad for the demo)
+_grants = [
+    f"GRANT USE CATALOG ON CATALOG {CATALOG} TO `account users`",
+    f"GRANT USE SCHEMA ON SCHEMA {CATALOG}.{SCHEMA} TO `account users`",
+    f"GRANT SELECT ON TABLE {TBL_COUNTRIES} TO `account users`",
+    f"GRANT SELECT ON TABLE {TBL_GRID_MAP} TO `account users`",
+    f"GRANT SELECT ON TABLE {TBL_GEFS_RAW} TO `account users`",
+    f"GRANT SELECT ON TABLE {TBL_COUNTRY_STATS} TO `account users`",
+]
+for stmt in _grants:
+    try:
+        spark.sql(stmt)
+        print(f"OK: {stmt}")
+    except Exception as e:
+        print(f"SKIP (already granted or no priv): {e}")

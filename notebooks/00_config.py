@@ -10,7 +10,7 @@
 # dbutils.widgets.text("gefs_date", "20261201")
 # dbutils.widgets.text("gefs_run", "00")
 
-CATALOG     = dbutils.widgets.get("catalog") if dbutils.widgets.getAll().get("catalog") else "vitol_demo"
+CATALOG     = dbutils.widgets.get("catalog") if dbutils.widgets.getAll().get("catalog") else "serverless_stable_3n0ihb_catalog"
 SCHEMA      = dbutils.widgets.get("schema")  if dbutils.widgets.getAll().get("schema")  else "gefs"
 GEFS_DATE   = "20261201"   # NOAA run date
 GEFS_RUN    = "00"         # 00z initialisation
