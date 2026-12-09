@@ -49,7 +49,8 @@ schema = StructType([
 
 df = spark.createDataFrame(rows, schema)
 
-spark.sql(f"CREATE CATALOG IF NOT EXISTS {CATALOG}")
+# Catalog already exists (serverless_stable_3n0ihb_catalog is a workspace catalog)
+# DO NOT run CREATE CATALOG — this metastore is at the 5000-catalog limit
 spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
 
 (df.write
