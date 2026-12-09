@@ -16,3 +16,5 @@ env:
     value: "158718780713900"
   - name: PORT
     value: "8000"
+  - name: GENIE_SPACE_ID
+    value: "01f1f3d93bb114d6b9e6b32aabdb42c3"

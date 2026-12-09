@@ -13,6 +13,7 @@ WAREHOUSE_ID     = os.getenv("SQL_WAREHOUSE_ID", "b868e84cedeb4262")
 PIPELINE_JOB_ID  = int(os.getenv("PIPELINE_JOB_ID", "0"))
 DATA_INIT_JOB_ID = int(os.getenv("DATA_INIT_JOB_ID", "0"))
 GENIE_SPACE_NAME = "GEFS Forecast Analytics"
+GENIE_SPACE_ID   = os.getenv("GENIE_SPACE_ID", "01f1f3d93bb114d6b9e6b32aabdb42c3")
 
 TBL_STATS  = f"{CATALOG}.{SCHEMA}.country_stats"
 LOG_PATH   = "/tmp/gefs_app.log"
@@ -248,16 +249,7 @@ def genie_ask():
         token = os.getenv("DATABRICKS_TOKEN", "") or os.getenv("DATABRICKS_CLIENT_SECRET", "")
         hdrs  = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
-        # Find space
-        spaces_resp = _r.get(f"{host}/api/2.0/genie/spaces", headers=hdrs, timeout=10)
-        space_id = None
-        if spaces_resp.ok:
-            for s in spaces_resp.json().get("spaces", []):
-                if (s.get("title") or s.get("display_name", "")) == GENIE_SPACE_NAME:
-                    space_id = s.get("space_id") or s.get("id")
-                    break
-        if not space_id:
-            return jsonify({"error": f"Genie space '{GENIE_SPACE_NAME}' not found"}), 404
+        space_id = GENIE_SPACE_ID
 
         if conv_id:
             resp = _r.post(f"{host}/api/2.0/genie/spaces/{space_id}/conversations/{conv_id}/messages",
