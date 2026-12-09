@@ -201,7 +201,7 @@ resources:
   # ── Databricks App (Streamlit) ────────────────────────────────────────────
   apps:
     gefs_explorer:
-      name: gefs-explorer
+      name: gefs-explorer-v2
       description: "GEFS Forecast Explorer — world map, country compare, Genie chat"
       source_code_path: app
 

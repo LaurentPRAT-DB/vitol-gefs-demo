@@ -3,15 +3,5 @@ command:
   - app.py
 
 env:
-  - name: CATALOG
-    value: serverless_stable_3n0ihb_catalog
-  - name: SCHEMA
-    value: gefs
-  - name: SQL_WAREHOUSE_ID
-    value: b868e84cedeb4262
-  - name: PIPELINE_JOB_ID
-    value: "139368445451878"
-  - name: DATA_INIT_JOB_ID
-    value: "158718780713900"
   - name: PORT
     value: "8050"

@@ -1,0 +1,247 @@
+{
+  "datasets": [
+    {
+      "name": "ds_kpi",
+      "displayName": "GEFS KPIs",
+      "queryLines": [
+        "SELECT ",
+        "  COUNT(DISTINCT country_name) AS n_countries, ",
+        "  COUNT(DISTINCT variable) AS n_variables, ",
+        "  COUNT(DISTINCT forecast_hour) AS n_hours, ",
+        "  ROUND(SUM(grid_point_count) / 1000000.0, 1) AS grid_points_m ",
+        "FROM country_stats ",
+        "WHERE run_date = '20261201' "
+      ]
+    },
+    {
+      "name": "ds_top_temp",
+      "displayName": "Top Countries by Temperature (h=0)",
+      "queryLines": [
+        "SELECT ",
+        "  country_name, ",
+        "  ROUND(avg_value - 273.15, 1) AS temp_celsius, ",
+        "  ROUND(min_value - 273.15, 1) AS temp_min_c, ",
+        "  ROUND(max_value - 273.15, 1) AS temp_max_c ",
+        "FROM country_stats ",
+        "WHERE variable = 'temperature_2m' ",
+        "  AND forecast_hour = 0 ",
+        "  AND run_date = '20261201' ",
+        "ORDER BY avg_value DESC ",
+        "LIMIT 20 "
+      ]
+    },
+    {
+      "name": "ds_forecast_trend",
+      "displayName": "Variable Forecast Trend",
+      "queryLines": [
+        "SELECT ",
+        "  variable, ",
+        "  CAST(forecast_hour AS INT) AS forecast_hour, ",
+        "  ROUND(AVG(avg_value), 4) AS global_avg ",
+        "FROM country_stats ",
+        "WHERE run_date = '20261201' ",
+        "  AND variable IN ('temperature_2m','relative_humidity_2m','cape') ",
+        "GROUP BY variable, forecast_hour ",
+        "ORDER BY variable, forecast_hour "
+      ]
+    },
+    {
+      "name": "ds_country_all",
+      "displayName": "All Country Stats",
+      "queryLines": [
+        "SELECT ",
+        "  country_name, ",
+        "  variable, ",
+        "  CAST(forecast_hour AS INT) AS forecast_hour, ",
+        "  ROUND(avg_value, 4) AS avg_value, ",
+        "  ROUND(min_value, 4) AS min_value, ",
+        "  ROUND(max_value, 4) AS max_value, ",
+        "  grid_point_count ",
+        "FROM country_stats ",
+        "WHERE run_date = '20261201' ",
+        "ORDER BY country_name, variable, forecast_hour "
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "GEFS Forecast Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "textbox_spec": "## NOAA GEFS Forecast Analytics\nGlobal Ensemble Forecast System · Run: 2026-12-01 00z · Control member (gec00)"
+          },
+          "position": {"x": 0, "y": 0, "width": 12, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "kpi_countries",
+            "queries": [{"name": "kpi_countries_q", "query": {"datasetName": "ds_kpi", "disaggregated": true, "fields": [{"name": "n_countries", "expression": "`n_countries`"}]}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "n_countries", "displayName": "Countries Covered", "format": {"type": "number-default"}}}}
+          },
+          "position": {"x": 0, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "kpi_variables",
+            "queries": [{"name": "kpi_variables_q", "query": {"datasetName": "ds_kpi", "disaggregated": true, "fields": [{"name": "n_variables", "expression": "`n_variables`"}]}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "n_variables", "displayName": "Atmospheric Variables", "format": {"type": "number-default"}}}}
+          },
+          "position": {"x": 3, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "kpi_hours",
+            "queries": [{"name": "kpi_hours_q", "query": {"datasetName": "ds_kpi", "disaggregated": true, "fields": [{"name": "n_hours", "expression": "`n_hours`"}]}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "n_hours", "displayName": "Forecast Hours (0–120h)", "format": {"type": "number-default"}}}}
+          },
+          "position": {"x": 6, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "kpi_grid_pts",
+            "queries": [{"name": "kpi_grid_q", "query": {"datasetName": "ds_kpi", "disaggregated": true, "fields": [{"name": "grid_points_m", "expression": "`grid_points_m`"}]}}],
+            "spec": {"version": 2, "widgetType": "counter", "encodings": {"value": {"fieldName": "grid_points_m", "displayName": "Grid Points Processed (M)", "format": {"type": "number-default"}}}}
+          },
+          "position": {"x": 9, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "top_temp_header",
+            "textbox_spec": "### Top 20 Hottest Countries at Forecast Hour 0 (°C)"
+          },
+          "position": {"x": 0, "y": 5, "width": 6, "height": 1}
+        },
+        {
+          "widget": {
+            "name": "trend_header",
+            "textbox_spec": "### Global Average Forecast Trend (Temperature, RH, CAPE)"
+          },
+          "position": {"x": 6, "y": 5, "width": 6, "height": 1}
+        },
+        {
+          "widget": {
+            "name": "top_temp_bar",
+            "queries": [{
+              "name": "top_temp_bar_q",
+              "query": {
+                "datasetName": "ds_top_temp",
+                "disaggregated": false,
+                "fields": [
+                  {"name": "country_name", "expression": "`country_name`"},
+                  {"name": "temp_celsius", "expression": "`temp_celsius`"}
+                ]
+              }
+            }],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {"fieldName": "temp_celsius", "displayName": "Temperature (°C)", "scale": {"type": "quantitative"}},
+                "y": {"fieldName": "country_name", "displayName": "Country", "scale": {"type": "categorical"}, "axis": {"title": ""}},
+                "color": {"fieldName": "temp_celsius", "displayName": "Temp (°C)", "scale": {"type": "quantitative"}}
+              },
+              "frame": {"showTitle": false, "showDescription": false}
+            }
+          },
+          "position": {"x": 0, "y": 6, "width": 6, "height": 10}
+        },
+        {
+          "widget": {
+            "name": "trend_line",
+            "queries": [{
+              "name": "trend_line_q",
+              "query": {
+                "datasetName": "ds_forecast_trend",
+                "disaggregated": false,
+                "fields": [
+                  {"name": "variable", "expression": "`variable`"},
+                  {"name": "forecast_hour", "expression": "`forecast_hour`"},
+                  {"name": "global_avg", "expression": "`global_avg`"}
+                ]
+              }
+            }],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {"fieldName": "forecast_hour", "displayName": "Forecast Hour (h)", "scale": {"type": "quantitative"}},
+                "y": {"fieldName": "global_avg", "displayName": "Global Average", "scale": {"type": "quantitative"}},
+                "color": {"fieldName": "variable", "displayName": "Variable", "scale": {"type": "categorical"}}
+              },
+              "frame": {"showTitle": false}
+            }
+          },
+          "position": {"x": 6, "y": 6, "width": 6, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "detail_header",
+            "textbox_spec": "### Country Statistics Detail"
+          },
+          "position": {"x": 6, "y": 11, "width": 6, "height": 1}
+        },
+        {
+          "widget": {
+            "name": "detail_table",
+            "queries": [{
+              "name": "detail_table_q",
+              "query": {
+                "datasetName": "ds_country_all",
+                "disaggregated": false,
+                "fields": [
+                  {"name": "country_name", "expression": "`country_name`"},
+                  {"name": "variable", "expression": "`variable`"},
+                  {"name": "forecast_hour", "expression": "`forecast_hour`"},
+                  {"name": "avg_value", "expression": "`avg_value`"},
+                  {"name": "min_value", "expression": "`min_value`"},
+                  {"name": "max_value", "expression": "`max_value`"},
+                  {"name": "grid_point_count", "expression": "`grid_point_count`"}
+                ]
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "country_name", "displayName": "Country"},
+                  {"fieldName": "variable", "displayName": "Variable"},
+                  {"fieldName": "forecast_hour", "displayName": "Hour (h)"},
+                  {"fieldName": "avg_value", "displayName": "Avg Value"},
+                  {"fieldName": "min_value", "displayName": "Min Value"},
+                  {"fieldName": "max_value", "displayName": "Max Value"},
+                  {"fieldName": "grid_point_count", "displayName": "Grid Points"}
+                ]
+              },
+              "frame": {"showTitle": false}
+            }
+          },
+          "position": {"x": 6, "y": 12, "width": 6, "height": 6}
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {"light": "#F8F9FC", "dark": "#1F272D"},
+      "widgetBackgroundColor": {"light": "#FFFFFF", "dark": "#11171C"},
+      "fontColor": {"light": "#11171C", "dark": "#E8ECF0"},
+      "selectionColor": {"light": "#1565C0", "dark": "#8ACAFF"},
+      "visualizationColors": [
+        "#FF6B35", "#1565C0", "#2E7D32", "#7B1FA2",
+        "#00838F", "#E65100", "#37474F"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    },
+    "genieSpace": {
+      "isEnabled": true,
+      "overrideId": "01f1f3d93bb114d6b9e6b32aabdb42c3",
+      "enablementMode": "ENABLED"
+    }
+  }
+}
