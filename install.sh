@@ -80,8 +80,11 @@ log "✓ Bundle deployed — jobs, app, permissions created"
 USER_EMAIL=$(databricks current-user me $P --output json 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('userName',''))" 2>/dev/null)
 BUNDLE_APP_PATH="/Workspace/Users/${USER_EMAIL}/.bundle/vitol-gefs-demo/${TARGET}/files/app"
 log "  Deploying app source code from ${BUNDLE_APP_PATH}…"
-databricks apps deploy gefs-explorer --source-code-path "$BUNDLE_APP_PATH" $P > /dev/null 2>&1 || \
-  log "WARN: app deploy command failed — check app status manually"
+databricks apps deploy gefs-explorer --source-code-path "$BUNDLE_APP_PATH" $P 2>&1 | \
+  grep -E "deploy|error|Error|started|success" | head -5 || true
+# Start the app (deploy stops it; start is required after deploy)
+log "  Starting app…"
+databricks apps start gefs-explorer $P > /dev/null 2>&1 || true
 echo ""
 
 # Resolve job IDs after deploy

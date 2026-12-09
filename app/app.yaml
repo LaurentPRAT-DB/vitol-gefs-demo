@@ -1,11 +1,6 @@
 command:
-  - streamlit
-  - run
+  - python
   - app.py
-  - --server.port=8050
-  - --server.headless=true
-  - --server.enableCORS=false
-  - --server.enableXsrfProtection=false
 
 env:
   - name: CATALOG
@@ -17,5 +12,6 @@ env:
   - name: PIPELINE_JOB_ID
     value: "139368445451878"
   - name: DATA_INIT_JOB_ID
-    value: "0"   # filled in by install.sh after first deploy
-  # GENIE_SPACE_ID removed — app auto-discovers by name via SDK
+    value: "158718780713900"
+  - name: PORT
+    value: "8050"
