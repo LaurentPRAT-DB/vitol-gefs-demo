@@ -1,12 +1,7 @@
 command:
-  - gunicorn
-  - --bind
-  - 0.0.0.0:8050
-  - --workers
-  - 1
-  - --timeout
-  - 120
-  - app:app
+  - /bin/sh
+  - -c
+  - "gunicorn --bind 0.0.0.0:${PORT:-8000} --workers 1 --timeout 120 app:app"
 
 env:
   - name: CATALOG
@@ -20,4 +15,4 @@ env:
   - name: DATA_INIT_JOB_ID
     value: "158718780713900"
   - name: PORT
-    value: "8050"
+    value: "8000"
