@@ -58,7 +58,8 @@ for i in range(0, n_points, CHUNK):
     # Use sjoin with 'within' predicate
     joined = gpd.sjoin(pts, countries_gdf[["country_name", "geometry"]],
                        how="left", predicate="within")
-    # Keep country_name (NaN = ocean / no country)
+    # Border points touching multiple polygons produce duplicate rows — keep first
+    joined = joined[~joined.index.duplicated(keep="first")]
     pts["country_name"] = joined["country_name"].values
     records.append(pts[["lat", "lon", "country_name"]])
 
