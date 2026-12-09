@@ -38,13 +38,26 @@ print(f"Rows to write: {raw_df.count():,}")
 # - First run (table doesn't exist): creates the table.
 # - Re-run with same run_date: replaces that date's data, no duplicates.
 # - Different run_date: adds new rows, existing dates untouched.
-(raw_df.write
-       .format("delta")
-       .mode("overwrite")
-       .option("replaceWhere", f"run_date = '{GEFS_DATE}' AND member = '{GEFS_MEMBER}'")
-       .partitionBy("variable", "run_date")
-       .option("delta.autoOptimize.optimizeWrite", "true")
-       .saveAsTable(TBL_GEFS_RAW))
+table_exists = spark.catalog.tableExists(TBL_GEFS_RAW)
+
+if table_exists:
+    # Idempotent update: atomic replace of this run_date + member only.
+    # replaceWhere on a non-partition column is valid in Delta —
+    # no partition schema change, existing dates preserved.
+    (raw_df.write
+           .format("delta")
+           .mode("overwrite")
+           .option("replaceWhere", f"run_date = '{GEFS_DATE}' AND member = '{GEFS_MEMBER}'")
+           .saveAsTable(TBL_GEFS_RAW))
+else:
+    # First run: create table. Partition by variable + forecast_hour —
+    # aligns with the most common query pattern (filter by variable/hour).
+    (raw_df.write
+           .format("delta")
+           .mode("overwrite")
+           .partitionBy("variable", "forecast_hour")
+           .option("delta.autoOptimize.optimizeWrite", "true")
+           .saveAsTable(TBL_GEFS_RAW))
 
 elapsed = time.time() - t_start
 row_count = spark.table(TBL_GEFS_RAW).count()

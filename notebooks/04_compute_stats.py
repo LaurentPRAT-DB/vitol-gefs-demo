@@ -50,15 +50,24 @@ stats = (
     .orderBy("country_name", "variable", "forecast_hour")
 )
 
-# replaceWhere: atomic replace for this run_date + member only.
-# Other dates are preserved; no undesired side effects on re-run.
-(stats.write
-      .format("delta")
-      .mode("overwrite")
-      .option("replaceWhere", f"run_date = '{GEFS_DATE}' AND member = '{GEFS_MEMBER}'")
-      .partitionBy("run_date", "variable")
-      .option("delta.autoOptimize.optimizeWrite", "true")
-      .saveAsTable(TBL_COUNTRY_STATS))
+table_exists = spark.catalog.tableExists(TBL_COUNTRY_STATS)
+
+if table_exists:
+    # Idempotent update: atomic replace of this run_date + member only.
+    (stats.write
+          .format("delta")
+          .mode("overwrite")
+          .option("replaceWhere", f"run_date = '{GEFS_DATE}' AND member = '{GEFS_MEMBER}'")
+          .saveAsTable(TBL_COUNTRY_STATS))
+else:
+    # First run: create table. Partition by variable + forecast_hour —
+    # matches the gefs_raw partition layout and common query pattern.
+    (stats.write
+          .format("delta")
+          .mode("overwrite")
+          .partitionBy("variable", "forecast_hour")
+          .option("delta.autoOptimize.optimizeWrite", "true")
+          .saveAsTable(TBL_COUNTRY_STATS))
 
 elapsed = time.time() - t_start
 run_count = spark.table(TBL_COUNTRY_STATS).filter(
