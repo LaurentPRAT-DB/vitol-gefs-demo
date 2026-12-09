@@ -254,13 +254,23 @@ def genie_ask():
 
         space_id = GENIE_SPACE_ID
 
+        genie_url = f"{host}/genie/rooms/{space_id}"
         if conv_id:
             resp = _r.post(f"{host}/api/2.0/genie/spaces/{space_id}/conversations/{conv_id}/messages",
                            headers=hdrs, json={"content": question}, timeout=90)
         else:
             resp = _r.post(f"{host}/api/2.0/genie/spaces/{space_id}/start-conversation",
                            headers=hdrs, json={"content": question}, timeout=90)
-        return jsonify(resp.json()), resp.status_code
+        if resp.status_code in (401, 403):
+            logger.warning(f"Genie {resp.status_code} — returning direct link")
+            return jsonify({"genie_url": genie_url,
+                            "error": f"Open Genie directly (auth scope limitation: {resp.status_code})"}), 200
+        try:
+            data = resp.json()
+        except Exception:
+            logger.error(f"Genie non-JSON {resp.status_code}: {resp.text[:200]}")
+            return jsonify({"error": f"Genie returned {resp.status_code}", "genie_url": genie_url}), 200
+        return jsonify(data), resp.status_code
     except Exception as e:
         logger.error(traceback.format_exc())
         return jsonify({"error": str(e)}), 500
@@ -336,6 +346,11 @@ HTML = """<!DOCTYPE html>
 
 <div id="genie" class="tab">
   <h3>Ask Genie about GEFS Forecasts</h3>
+  <div style="margin-bottom:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+    <a href="https://fevm-serverless-stable-3n0ihb.cloud.databricks.com/genie/rooms/01f1f3d93bb114d6b9e6b32aabdb42c3"
+       target="_blank" class="btn" style="text-decoration:none;">Open Genie Space ↗</a>
+    <span style="font-size:13px;color:#9ca3af;">Opens the full Databricks Genie conversational interface</span>
+  </div>
   <div class="chat-box" id="chatBox"></div>
   <div class="chat-input">
     <input id="chatInput" placeholder="Which countries have the highest temperature at hour 0?" onkeydown="if(event.key==='Enter')sendMsg()">
@@ -478,8 +493,12 @@ async function sendMsg() {
     }).then(r=>r.json());
     if (r.conversation_id) convId = r.conversation_id;
     document.querySelector('.bubble.thinking')?.remove();
-    const text = r.message?.content || r.error || JSON.stringify(r).slice(0,200);
-    addMsg(text, 'bot');
+    if (r.genie_url) {
+      addMsg(`<a href="${r.genie_url}" target="_blank" style="color:#ff6b35;font-weight:600;">Open in Databricks Genie ↗</a><br><small style="color:#9ca3af;">${r.error||''}</small>`, 'bot');
+    } else {
+      const text = r.messages?.[0]?.content || r.message?.content || r.answer || r.error || JSON.stringify(r).slice(0,300);
+      addMsg(text, 'bot');
+    }
   } catch(e) {
     document.querySelector('.bubble.thinking')?.remove();
     addMsg('Error: '+e.message, 'bot');
