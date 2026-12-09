@@ -246,7 +246,10 @@ def genie_ask():
         host  = os.getenv("DATABRICKS_HOST", "").rstrip("/")
         if host and not host.startswith("http"):
             host = f"https://{host}"
-        token = os.getenv("DATABRICKS_TOKEN", "") or os.getenv("DATABRICKS_CLIENT_SECRET", "")
+        # Genie requires user token (OBO); FEVM Apps injects it per-request
+        token = (request.headers.get("X-Forwarded-Access-Token")
+                 or os.getenv("DATABRICKS_TOKEN", "")
+                 or os.getenv("DATABRICKS_CLIENT_SECRET", ""))
         hdrs  = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
         space_id = GENIE_SPACE_ID
