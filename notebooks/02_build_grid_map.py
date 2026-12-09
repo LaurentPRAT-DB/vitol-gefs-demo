@@ -15,6 +15,18 @@ import pandas as pd
 from pyspark.sql.types import StructType, StructField, FloatType, StringType
 
 # COMMAND ----------
+# DBTITLE 1,Idempotency check — grid-country map depends only on the GEFS grid + country polygons
+def _table_populated(tbl: str) -> bool:
+    try:
+        return spark.table(tbl).limit(1).count() > 0
+    except Exception:
+        return False
+
+if _table_populated(TBL_GRID_MAP):
+    print(f"SKIP: {TBL_GRID_MAP} already exists — GEFS grid is fixed, map never changes.")
+    dbutils.notebook.exit("SKIP")
+
+# COMMAND ----------
 # DBTITLE 1,Load country polygons from Delta
 countries_pd = spark.table(TBL_COUNTRIES).toPandas()
 countries_gdf = gpd.GeoDataFrame(

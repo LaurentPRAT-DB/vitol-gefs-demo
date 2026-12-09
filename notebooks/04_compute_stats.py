@@ -11,11 +11,13 @@ from pyspark.sql import functions as F
 import time
 
 # COMMAND ----------
-# DBTITLE 1,Load source tables
-gefs   = spark.table(TBL_GEFS_RAW)
+# DBTITLE 1,Load source tables — filter to this run only
+gefs   = spark.table(TBL_GEFS_RAW).filter(
+    (F.col("run_date") == GEFS_DATE) & (F.col("member") == GEFS_MEMBER)
+)
 grid   = spark.table(TBL_GRID_MAP)   # lat, lon, country_name
 
-print(f"GEFS rows        : {gefs.count():,}")
+print(f"GEFS rows (run_date={GEFS_DATE}, member={GEFS_MEMBER}): {gefs.count():,}")
 print(f"Grid-country rows: {grid.count():,}")
 
 # COMMAND ----------
@@ -48,15 +50,22 @@ stats = (
     .orderBy("country_name", "variable", "forecast_hour")
 )
 
+# replaceWhere: atomic replace for this run_date + member only.
+# Other dates are preserved; no undesired side effects on re-run.
 (stats.write
       .format("delta")
       .mode("overwrite")
+      .option("replaceWhere", f"run_date = '{GEFS_DATE}' AND member = '{GEFS_MEMBER}'")
+      .partitionBy("run_date", "variable")
       .option("delta.autoOptimize.optimizeWrite", "true")
       .saveAsTable(TBL_COUNTRY_STATS))
 
 elapsed = time.time() - t_start
-row_count = spark.table(TBL_COUNTRY_STATS).count()
-print(f"Stats complete: {row_count:,} rows in {elapsed:.1f}s → {TBL_COUNTRY_STATS}")
+run_count = spark.table(TBL_COUNTRY_STATS).filter(
+    (F.col("run_date") == GEFS_DATE) & (F.col("member") == GEFS_MEMBER)
+).count()
+total_count = spark.table(TBL_COUNTRY_STATS).count()
+print(f"Stats complete: {run_count:,} rows for this run / {total_count:,} total in {elapsed:.1f}s")
 
 # COMMAND ----------
 # DBTITLE 1,Quick sanity check

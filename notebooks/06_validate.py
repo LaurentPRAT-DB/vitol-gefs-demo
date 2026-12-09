@@ -64,17 +64,22 @@ except Exception as e:
     check("grid_map_range", False, str(e))
 
 try:
-    n_raw = spark.table(TBL_GEFS_RAW).count()
-    # 7 vars × 6 hours × ~1M grid points; precip absent at f000
-    min_rows = 5_000_000
-    check("gefs_raw_min_5M", n_raw >= min_rows, f"got {n_raw:,}")
+    n_raw = spark.table(TBL_GEFS_RAW).filter(
+        (F.col("run_date") == GEFS_DATE) & (F.col("member") == GEFS_MEMBER)
+    ).count()
+    # 7 vars × 6 hours × ~1M grid points; precip absent at f000 → ~6.2M min
+    check("gefs_raw_min_5M", n_raw >= 5_000_000,
+          f"got {n_raw:,} for run_date={GEFS_DATE}")
 except Exception as e:
     check("gefs_raw_min_5M", False, str(e))
 
 try:
-    n_stats = spark.table(TBL_COUNTRY_STATS).count()
+    n_stats = spark.table(TBL_COUNTRY_STATS).filter(
+        (F.col("run_date") == GEFS_DATE) & (F.col("member") == GEFS_MEMBER)
+    ).count()
     # ~200 countries × 7 vars × 6 hours ≈ 8,400 minimum
-    check("country_stats_min_1k", n_stats >= 1_000, f"got {n_stats:,}")
+    check("country_stats_min_1k", n_stats >= 1_000,
+          f"got {n_stats:,} for run_date={GEFS_DATE}")
 except Exception as e:
     check("country_stats_min_1k", False, str(e))
 

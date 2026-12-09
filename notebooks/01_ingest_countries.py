@@ -13,6 +13,18 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import StructType, StructField, StringType
 
 # COMMAND ----------
+# DBTITLE 1,Idempotency check — skip if already populated
+def _table_populated(tbl: str) -> bool:
+    try:
+        return spark.table(tbl).limit(1).count() > 0
+    except Exception:
+        return False
+
+if _table_populated(TBL_COUNTRIES):
+    print(f"SKIP: {TBL_COUNTRIES} already exists and has rows — country data is static.")
+    dbutils.notebook.exit("SKIP")
+
+# COMMAND ----------
 # DBTITLE 1,Download GeoJSON
 print(f"Downloading: {COUNTRIES_URL}")
 resp = requests.get(COUNTRIES_URL, timeout=60)
