@@ -15,4 +15,5 @@ env:
   - name: SQL_WAREHOUSE_ID
     value: b868e84cedeb4262
   # GENIE_SPACE_ID: set after running genie/setup_genie.py
-  # PIPELINE_JOB_ID: set after first bundle deploy (use `databricks jobs list --profile FEVM_SERVERLESS_STABLE`)
+  - name: PIPELINE_JOB_ID
+    value: "139368445451878"

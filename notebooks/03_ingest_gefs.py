@@ -4,6 +4,9 @@
 # MAGIC Each file is one (member, forecast_hour) task.
 
 # COMMAND ----------
+# MAGIC %pip install cfgrib==0.9.14.1 eccodes==2.38.3 xarray==2024.11.0 requests==2.32.3 --quiet
+
+# COMMAND ----------
 # MAGIC %run ./00_config
 
 # COMMAND ----------

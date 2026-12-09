@@ -20,10 +20,6 @@ targets:
   prod:
     mode: production
 
-workspace:
-  # DABs uploads all files in the bundle to ${workspace.file_path}
-  # The init script lands at ${workspace.file_path}/init_scripts/install_gefs_deps.sh
-
 resources:
 
   # ── Pipeline Job ──────────────────────────────────────────────────────────────
@@ -32,29 +28,30 @@ resources:
       name: "[VITOL] GEFS Forecast Pipeline"
       description: >
         End-to-end NOAA GEFS ingestion and country statistics.
-        Reads GRIB2 files from s3://noaa-gefs-pds (public) → Delta tables
-        in ${var.catalog}.${var.schema}.
+        Reads GRIB2 files from s3://noaa-gefs-pds (public, HTTPS) → Delta tables
+        in ${var.catalog}.${var.schema}. All tasks run on serverless compute.
 
-      # ── Shared cluster template (referenced below) ──────────────────────────
-      job_clusters:
-        - job_cluster_key: gefs_cluster
-          new_cluster:
-            spark_version: 15.4.x-scala2.12
-            node_type_id:  i3.2xlarge
-            num_workers:   4
-            spark_conf:
-              spark.sql.shuffle.partitions: "200"
-              spark.databricks.delta.autoCompact.enabled: "true"
-            init_scripts:
-              # DABs uploads this file; path resolves to workspace root
-              - workspace:
-                  destination: ${workspace.file_path}/init_scripts/install_gefs_deps.sh
-            spark_env_vars:
-              PYSPARK_PYTHON: /databricks/python3/bin/python3
+      # Shared serverless environment with geospatial + GRIB2 deps.
+      # eccodes-python >=2.x ships self-contained linux_x86_64 wheels —
+      # no system libeccodes needed on serverless.
+      environments:
+        - environment_key: gefs_env
+          spec:
+            client: "1"
+            dependencies:
+              - cfgrib==0.9.14.1
+              - eccodes==2.38.3
+              - xarray==2024.11.0
+              - geopandas==1.0.1
+              - shapely==2.0.6
+              - pyproj==3.7.0
+              - s3fs==2024.10.0
+              - fsspec==2024.10.0
+              - requests==2.32.3
 
       tasks:
         - task_key: ingest_countries
-          job_cluster_key: gefs_cluster
+          environment_key: gefs_env
           notebook_task:
             notebook_path: notebooks/01_ingest_countries.py
             base_parameters:
@@ -63,7 +60,7 @@ resources:
 
         - task_key: build_grid_map
           depends_on: [{task_key: ingest_countries}]
-          job_cluster_key: gefs_cluster
+          environment_key: gefs_env
           notebook_task:
             notebook_path: notebooks/02_build_grid_map.py
             base_parameters:
@@ -72,18 +69,7 @@ resources:
 
         - task_key: ingest_gefs
           depends_on: [{task_key: build_grid_map}]
-          new_cluster:
-            spark_version: 15.4.x-scala2.12
-            node_type_id:  i3.2xlarge
-            # One executor per GRIB2 file maximises parallelism
-            num_workers:   6
-            spark_conf:
-              spark.sql.shuffle.partitions: "200"
-            init_scripts:
-              - workspace:
-                  destination: ${workspace.file_path}/init_scripts/install_gefs_deps.sh
-            spark_env_vars:
-              PYSPARK_PYTHON: /databricks/python3/bin/python3
+          environment_key: gefs_env
           notebook_task:
             notebook_path: notebooks/03_ingest_gefs.py
             base_parameters:
@@ -92,7 +78,7 @@ resources:
 
         - task_key: compute_stats
           depends_on: [{task_key: ingest_gefs}]
-          job_cluster_key: gefs_cluster
+          environment_key: gefs_env
           notebook_task:
             notebook_path: notebooks/04_compute_stats.py
             base_parameters:
@@ -101,7 +87,7 @@ resources:
 
         - task_key: validate
           depends_on: [{task_key: compute_stats}]
-          job_cluster_key: gefs_cluster
+          environment_key: gefs_env
           notebook_task:
             notebook_path: notebooks/06_validate.py
             base_parameters:
@@ -115,7 +101,6 @@ resources:
       timeout_seconds: 7200
       max_concurrent_runs: 1
 
-      # ── Permissions ─────────────────────────────────────────────────────────
       permissions:
         - level: CAN_VIEW
           group_name: users
