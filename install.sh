@@ -75,6 +75,9 @@ echo ""
 log "[1/5] Deploying bundle…"
 databricks bundle deploy $T $P
 log "✓ Bundle deployed — jobs, app, permissions created"
+# Start the app (may already be running; databricks apps start is idempotent)
+log "  Starting app gefs-explorer…"
+databricks apps start gefs-explorer $P > /dev/null 2>&1 || true
 echo ""
 
 # Resolve job IDs after deploy

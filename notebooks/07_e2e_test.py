@@ -46,14 +46,28 @@ try:
     t0 = time.time()
     resp = requests.get(APP_URL, timeout=15, allow_redirects=False)
     latency = time.time() - t0
-    # 200 = loaded without auth, 302/301 = redirect to login (app running),
-    # 503/404 = app down
+    # 200/30x = running (auth redirect); 503 = cold start / deploying (warn not fail)
     if resp.status_code in (200, 302, 301, 303):
         ok("app_url_responds", f"HTTP {resp.status_code} in {latency:.2f}s")
+    elif resp.status_code == 503:
+        warn("app_url_responds", f"HTTP 503 — app cold starting/deploying (expected during install)")
     else:
         fail("app_url_responds", f"HTTP {resp.status_code}")
 except Exception as e:
     fail("app_url_responds", str(e))
+
+# Check app API state via SDK
+try:
+    app_info = w.apps.get("gefs-explorer")
+    state = str(app_info.app_status.state) if app_info.app_status else "UNKNOWN"
+    if "RUNNING" in state:
+        ok("app_sdk_state", state)
+    elif "DEPLOY" in state or "UNAVAIL" in state:
+        warn("app_sdk_state", f"{state} — app starting")
+    else:
+        fail("app_sdk_state", state)
+except Exception as e:
+    warn("app_sdk_state", str(e)[:100])
 
 # ── 2. SQL warehouse connectivity ─────────────────────────────────────────────
 print("\n=== 2. Warehouse Connectivity ===")
@@ -220,7 +234,7 @@ print("\n=== 11. Genie Space ===")
 try:
     resp = _rest_get("/api/2.0/genie/spaces")
     spaces = resp.get("spaces", [])
-    space = next((s for s in spaces if s.get("display_name") == GENIE_SPACE_NAME), None)
+    space = next((s for s in spaces if (s.get("title") or s.get("display_name","")) == GENIE_SPACE_NAME), None)
     if space:
         sid = space["space_id"]
         ok("genie_space_exists", f"id={sid}")

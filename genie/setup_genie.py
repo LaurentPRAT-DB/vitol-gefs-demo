@@ -40,8 +40,10 @@ space_id = None
 try:
     resp = _genie_get("/api/2.0/genie/spaces")
     for s in resp.get("spaces", []):
-        if s.get("display_name") == GENIE_SPACE_NAME:
-            space_id = s["space_id"]
+        # API returns 'title' or 'display_name' depending on version
+        name = s.get("title") or s.get("display_name", "")
+        if name == GENIE_SPACE_NAME:
+            space_id = s.get("space_id") or s.get("id")
             print(f"Found existing space: {space_id}  ('{GENIE_SPACE_NAME}')")
             break
 except Exception as e:
@@ -54,14 +56,32 @@ if space_id is None:
         (w["id"] for w in whs.get("warehouses", []) if w.get("state") == "RUNNING"),
         whs["warehouses"][0]["id"]
     )
+    # serialized_space defines tables + sample questions
+    # (correct body format: title + warehouse_id + serialized_space)
+    import json
+    serialized = json.dumps({
+        "version": 2,
+        "config": {
+            "sample_questions": [
+                {"question": ["Which 10 countries have the highest average temperature at forecast hour 0?"]},
+                {"question": ["Compare precipitation between Germany and France across all forecast hours."]},
+                {"question": ["Which countries have CAPE above 500 J/kg?"]},
+                {"question": ["Show wind speed for the United States at hour 48."]},
+                {"question": ["What is the average temperature trend for Australia over the 5-day forecast?"]},
+            ]
+        },
+        "data_sources": {
+            "tables": [{"identifier": t} for t in GENIE_TABLES]
+        }
+    })
     body = {
-        "display_name":      GENIE_SPACE_NAME,
-        "description":       GENIE_DESCRIPTION,
-        "warehouse_id":      wh_id,
-        "table_identifiers": GENIE_TABLES,
+        "title":            GENIE_SPACE_NAME,
+        "description":      GENIE_DESCRIPTION,
+        "warehouse_id":     wh_id,
+        "serialized_space": serialized,
     }
     new_space = _genie_post("/api/2.0/genie/spaces", body)
-    space_id = new_space["space_id"]
+    space_id = new_space.get("space_id") or new_space.get("id")
     print(f"Created new space: {space_id}")
 
 # COMMAND ----------
