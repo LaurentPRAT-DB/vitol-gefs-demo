@@ -58,7 +58,7 @@ except Exception as e:
 
 # Check app API state via SDK
 try:
-    app_info = w.apps.get("gefs-explorer")
+    app_info = w.apps.get(name="gefs-explorer")
     state = str(app_info.app_status.state) if app_info.app_status else "UNKNOWN"
     if "RUNNING" in state:
         ok("app_sdk_state", state)

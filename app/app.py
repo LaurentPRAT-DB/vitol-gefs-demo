@@ -37,29 +37,30 @@ st.set_page_config(
     layout="wide",
 )
 
-# ── SDK client ───────────────────────────────────────────────────────────────
+# ── SDK client (lazy — do NOT call at module level, proxy times out) ──────────
 @st.cache_resource
-def get_client():
+def get_client() -> WorkspaceClient:
     return WorkspaceClient()
-
-w = get_client()
 
 @st.cache_data(ttl=1800)
 def _get_genie_space_id() -> str:
     """Auto-discover Genie space by name via REST (avoids SDK version issues)."""
     try:
         import requests as _r
-        host = w.config.host.rstrip("/")
-        token = w.config.token or w.config.azure_client_secret or ""
-        # Try M2M token first; fall back to PAT
+        _w = get_client()
+        host = os.getenv("DATABRICKS_HOST", _w.config.host or "").rstrip("/")
+        token = os.getenv("DATABRICKS_TOKEN", "") or os.getenv("DATABRICKS_CLIENT_SECRET", "")
         if not token:
-            token = w.config.oauth_token().access_token
+            try:
+                token = _w.config.token or ""
+            except Exception:
+                return ""
         hdrs = {"Authorization": f"Bearer {token}"}
         resp = _r.get(f"{host}/api/2.0/genie/spaces", headers=hdrs, timeout=10)
         if resp.ok:
             for s in resp.json().get("spaces", []):
-                if s.get("display_name") == GENIE_SPACE_NAME:
-                    return s["space_id"]
+                if (s.get("title") or s.get("display_name", "")) == GENIE_SPACE_NAME:
+                    return s.get("space_id") or s.get("id", "")
     except Exception:
         pass
     return ""
@@ -70,7 +71,7 @@ def _get_warehouse_id() -> str:
     env_wh = os.getenv("SQL_WAREHOUSE_ID", "")
     if env_wh:
         return env_wh
-    warehouses = list(w.warehouses.list())
+    warehouses = list(get_client().warehouses.list())
     # prefer RUNNING
     for wh in warehouses:
         if wh.state and wh.state.value == "RUNNING":
@@ -83,7 +84,7 @@ def _get_warehouse_id() -> str:
 @st.cache_data(ttl=120)
 def run_sql(query: str) -> pd.DataFrame:
     wh_id = _get_warehouse_id()
-    result = w.statement_execution.execute_statement(
+    result = get_client().statement_execution.execute_statement(
         warehouse_id=wh_id,
         statement=query,
         wait_timeout="50s",
@@ -278,10 +279,10 @@ elif page == "⚙️ Run Pipeline":
     else:
         col1, col2 = st.columns(2)
         if DATA_INIT_JOB_ID > 0 and col2.button("🔄 Re-init GRIB2 Data"):
-            run = w.jobs.run_now(job_id=DATA_INIT_JOB_ID)
+            run = get_client().jobs.run_now(job_id=DATA_INIT_JOB_ID)
             st.info(f"Data init started (run #{run.run_id})")
         if col1.button("▶ Run Pipeline", type="primary"):
-            run = w.jobs.run_now(job_id=PIPELINE_JOB_ID)
+            run = get_client().jobs.run_now(job_id=PIPELINE_JOB_ID)
             st.session_state["run_id"] = run.run_id
             st.success(f"Started run #{run.run_id}")
             st.cache_data.clear()
@@ -291,7 +292,7 @@ elif page == "⚙️ Run Pipeline":
             with st.spinner(f"Monitoring run #{run_id}…"):
                 for _ in range(120):  # poll up to 10 min
                     try:
-                        run_info = w.jobs.get_run(run_id=run_id)
+                        run_info = get_client().jobs.get_run(run_id=run_id)
                         state = run_info.state
                         st.info(
                             f"State: `{state.life_cycle_state.value}` — "
@@ -345,13 +346,13 @@ elif page == "💬 Ask Genie":
                 try:
                     conv_id = st.session_state.get("genie_conversation_id")
                     if conv_id:
-                        result = w.genie.ask_question_and_wait(
+                        result = get_client().genie.ask_question_and_wait(
                             space_id=space_id,
                             conversation_id=conv_id,
                             content=question,
                         )
                     else:
-                        result = w.genie.start_conversation_and_wait(
+                        result = get_client().genie.start_conversation_and_wait(
                             space_id=space_id,
                             content=question,
                         )
