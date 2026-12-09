@@ -347,11 +347,11 @@ HTML = """<!DOCTYPE html>
   <span style="margin-left:auto;font-size:12px;color:#9ca3af;">NOAA GEFS 2026-12-01 · 00z</span>
 </header>
 <nav>
-  <button class="active" onclick="show('map')">World Map</button>
-  <button onclick="show('trend')">Forecast Trend</button>
-  <button onclick="show('pipeline')">Run Pipeline</button>
-  <button onclick="show('genie')">Ask Genie</button>
-  <button onclick="show('debug')">Debug</button>
+  <button class="active" onclick="show('map',this)">World Map</button>
+  <button onclick="show('trend',this)">Forecast Trend</button>
+  <button onclick="show('pipeline',this)">Run Pipeline</button>
+  <button onclick="show('genie',this)">Ask Genie</button>
+  <button onclick="show('debug',this)">Debug</button>
 </nav>
 
 <div id="map" class="tab active">
@@ -414,11 +414,11 @@ const VARS_LABEL = {
 };
 let convId = null;
 
-function show(tab) {
+function show(tab, btn) {
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
   document.getElementById(tab).classList.add('active');
-  event.target.classList.add('active');
+  if (btn) btn.classList.add('active');
 }
 
 async function loadSelects() {
