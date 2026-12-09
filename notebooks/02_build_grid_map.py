@@ -4,9 +4,6 @@
 # MAGIC We pre-compute which country each grid point falls in once and reuse as a join key.
 
 # COMMAND ----------
-# MAGIC %pip install geopandas==1.0.1 shapely==2.0.6 pyproj==3.7.0 --quiet
-
-# COMMAND ----------
 # MAGIC %run ./00_config
 
 # COMMAND ----------

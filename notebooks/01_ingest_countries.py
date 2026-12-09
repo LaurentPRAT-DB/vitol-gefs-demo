@@ -3,9 +3,6 @@
 # MAGIC Downloads geo-countries GeoJSON and writes to `country_polygons` Delta table.
 
 # COMMAND ----------
-# MAGIC %pip install geopandas==1.0.1 shapely==2.0.6 requests==2.32.3 --quiet
-
-# COMMAND ----------
 # MAGIC %run ./00_config
 
 # COMMAND ----------
