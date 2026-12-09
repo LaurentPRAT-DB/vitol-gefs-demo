@@ -35,7 +35,8 @@ TBL_GRID_MAP     = f"{CATALOG}.{SCHEMA}.grid_country_map"
 TBL_GEFS_RAW     = f"{CATALOG}.{SCHEMA}.gefs_raw"
 TBL_COUNTRY_STATS = f"{CATALOG}.{SCHEMA}.country_stats"
 
-# 10 atmospheric variables to extract
+# 7 atmospheric variables — all present in GEFS pgrb2sp25 files
+# (solar_radiation, total_cloud_cover, specific_humidity_2m are in pgrb2ap25/pgrb2bp25)
 # (output_name, cfgrib_shortName, typeOfLevel, level, unit, description)
 VARIABLES = [
     ("temperature_2m",        "2t",   "heightAboveGround",  2,   "K",      "2-m temperature"),
@@ -44,9 +45,6 @@ VARIABLES = [
     ("precipitation",         "tp",   "surface",            0,   "m",      "Total accumulated precipitation"),
     ("relative_humidity_2m",  "2r",   "heightAboveGround",  2,   "%",      "2-m relative humidity"),
     ("sea_level_pressure",    "prmsl","meanSea",            0,   "Pa",     "Mean sea-level pressure"),
-    ("solar_radiation",       "dswrf","surface",            0,   "W/m2",   "Downward SW radiation flux"),
-    ("total_cloud_cover",     "tcc",  "entireAtmosphere",   0,   "%",      "Total cloud cover"),
-    ("specific_humidity_2m",  "2sh",  "heightAboveGround",  2,   "kg/kg",  "2-m specific humidity"),
     ("cape",                  "cape", "surface",            0,   "J/kg",   "CAPE"),
 ]
 VAR_NAMES = [v[0] for v in VARIABLES]

@@ -39,14 +39,12 @@ resources:
           spec:
             client: "1"
             dependencies:
-              - cfgrib==0.9.14.1
-              - eccodes==2.38.3
-              - xarray==2024.11.0
+              # numpy<2 required: geopandas/shapely/pyproj wheels on PyPI
+              # are built against NumPy 1.x; serverless ships NumPy 2.2.6
+              - numpy<2
               - geopandas==1.0.1
               - shapely==2.0.6
               - pyproj==3.7.0
-              - s3fs==2024.10.0
-              - fsspec==2024.10.0
               - requests==2.32.3
 
       tasks:

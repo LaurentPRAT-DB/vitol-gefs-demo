@@ -59,3 +59,11 @@ spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
 
 print(f"Written {df.count()} rows → {TBL_COUNTRIES}")
 display(spark.table(TBL_COUNTRIES).drop("geometry_wkt"))
+
+# COMMAND ----------
+# DBTITLE 1,Create UC Volume for GEFS Parquet uploads (idempotent)
+spark.sql(f"""
+    CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.gefs_raw_parquet
+    COMMENT 'Pre-converted GEFS GRIB2 Parquet files from local_ingest/convert_gefs_local.py'
+""")
+print(f"Volume ready: /Volumes/{CATALOG}/{SCHEMA}/gefs_raw_parquet/")

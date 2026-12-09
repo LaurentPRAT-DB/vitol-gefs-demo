@@ -1,0 +1,9 @@
+cfgrib==0.9.14.1
+eccodes==2.38.3
+xarray==2024.11.0
+pandas==2.2.3
+pyarrow==18.1.0
+requests==2.32.3
+databricks-sdk==0.40.0
+# macOS: brew install eccodes  (required for cfgrib)
+# Linux: apt-get install libeccodes-dev

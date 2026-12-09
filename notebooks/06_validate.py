@@ -65,15 +65,15 @@ except Exception as e:
 
 try:
     n_raw = spark.table(TBL_GEFS_RAW).count()
-    # 10 vars × 6 hours × ~300k land points ≈ 18M
-    min_rows = 1_000_000
-    check("gefs_raw_min_1M", n_raw >= min_rows, f"got {n_raw:,}")
+    # 7 vars × 6 hours × ~1M grid points; precip absent at f000
+    min_rows = 5_000_000
+    check("gefs_raw_min_5M", n_raw >= min_rows, f"got {n_raw:,}")
 except Exception as e:
-    check("gefs_raw_min_1M", False, str(e))
+    check("gefs_raw_min_5M", False, str(e))
 
 try:
     n_stats = spark.table(TBL_COUNTRY_STATS).count()
-    # 200 countries × 10 vars × 6 hours = 12,000 minimum
+    # ~200 countries × 7 vars × 6 hours ≈ 8,400 minimum
     check("country_stats_min_1k", n_stats >= 1_000, f"got {n_stats:,}")
 except Exception as e:
     check("country_stats_min_1k", False, str(e))
@@ -97,8 +97,8 @@ SANITY = {
     "temperature_2m":        (200, 340,   "K"),
     "relative_humidity_2m":  (0,   100,   "%"),
     "sea_level_pressure":    (85000, 108000, "Pa"),
-    "total_cloud_cover":     (0,   100,   "%"),
-    "precipitation":         (-0.001, 0.5, "m"),
+    # precipitation: absent at f000 (accumulated precip starts at f024)
+    # skip precipitation sanity check at h=0 to avoid false FAIL
 }
 try:
     h0 = spark.table(TBL_COUNTRY_STATS).filter(F.col("forecast_hour") == 0)
