@@ -22,8 +22,49 @@ targets:
 
 resources:
 
-  # ── Pipeline Job ──────────────────────────────────────────────────────────────
+  # ── Data Init Job (run once before pipeline) ─────────────────────────────────
   jobs:
+    gefs_data_init:
+      name: "[VITOL] GEFS Data Init"
+      description: >
+        One-time job: downloads NOAA GEFS GRIB2 files from s3://noaa-gefs-pds
+        (public, via HTTPS), parses 7 atmospheric variables, and writes Parquet
+        files to /Volumes/${var.catalog}/${var.schema}/gefs_raw_parquet/.
+        Run before gefs_pipeline. Idempotent — skips already-uploaded hours.
+
+      environments:
+        - environment_key: gefs_init_env
+          spec:
+            client: "1"
+            dependencies:
+              # numpy<2 required so eccodes binary wheels (compiled for 1.x) load correctly
+              - numpy<2
+              - cfgrib==0.9.15.1
+              - eccodes==2.50.0
+              - xarray==2024.11.0
+              - pyarrow==18.1.0
+              - pandas==2.2.3
+              - requests==2.32.3
+
+      tasks:
+        - task_key: data_init
+          environment_key: gefs_init_env
+          notebook_task:
+            notebook_path: notebooks/00_data_init.py
+            base_parameters:
+              catalog: "${var.catalog}"
+              schema:  "${var.schema}"
+
+      timeout_seconds: 3600
+      max_concurrent_runs: 1
+
+      permissions:
+        - level: CAN_MANAGE_RUN
+          user_name: laurent.prat@databricks.com
+        - level: CAN_MANAGE_RUN
+          service_principal_name: ${resources.apps.gefs_explorer.service_principal_client_id}
+
+  # ── Pipeline Job ──────────────────────────────────────────────────────────────
     gefs_pipeline:
       name: "[VITOL] GEFS Forecast Pipeline"
       description: >
@@ -123,4 +164,9 @@ resources:
         - name: gefs-pipeline-job
           job:
             id: ${resources.jobs.gefs_pipeline.id}
+            permission: CAN_MANAGE_RUN
+
+        - name: gefs-data-init-job
+          job:
+            id: ${resources.jobs.gefs_data_init.id}
             permission: CAN_MANAGE_RUN
