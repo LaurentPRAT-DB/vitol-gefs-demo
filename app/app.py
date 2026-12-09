@@ -243,6 +243,8 @@ def genie_ask():
         return jsonify({"error": "question required"}), 400
     try:
         host  = os.getenv("DATABRICKS_HOST", "").rstrip("/")
+        if host and not host.startswith("http"):
+            host = f"https://{host}"
         token = os.getenv("DATABRICKS_TOKEN", "") or os.getenv("DATABRICKS_CLIENT_SECRET", "")
         hdrs  = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
