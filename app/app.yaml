@@ -1,0 +1,14 @@
+command:
+  - streamlit
+  - run
+  - app.py
+  - --server.port=8050
+  - --server.headless=true
+  - --server.enableCORS=false
+  - --server.enableXsrfProtection=false
+
+env:
+  - name: CATALOG
+    value: vitol_demo
+  - name: SCHEMA
+    value: gefs

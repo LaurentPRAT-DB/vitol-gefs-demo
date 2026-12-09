@@ -1,0 +1,61 @@
+# Databricks notebook source
+# MAGIC %md # Step 1 — Ingest Country Polygons
+# MAGIC Downloads geo-countries GeoJSON and writes to `country_polygons` Delta table.
+
+# COMMAND ----------
+# MAGIC %run ./00_config
+
+# COMMAND ----------
+import requests, json
+import geopandas as gpd
+from shapely import wkt
+from pyspark.sql import functions as F
+from pyspark.sql.types import StructType, StructField, StringType
+
+# COMMAND ----------
+# DBTITLE 1,Download GeoJSON
+print(f"Downloading: {COUNTRIES_URL}")
+resp = requests.get(COUNTRIES_URL, timeout=60)
+resp.raise_for_status()
+geojson = resp.json()
+print(f"Features: {len(geojson['features'])}")
+
+# COMMAND ----------
+# DBTITLE 1,Parse → rows with WKT geometry
+rows = []
+for feat in geojson["features"]:
+    props = feat.get("properties", {})
+    name = props.get("ADMIN") or props.get("name") or props.get("NAME") or "Unknown"
+    iso3 = props.get("ISO_A3", "")
+    geom = feat.get("geometry")
+    if geom is None:
+        continue
+    # Convert to Shapely, simplify to reduce storage, store as WKT
+    from shapely.geometry import shape
+    s = shape(geom)
+    # Simplify slightly (0.01°) to cut table size without hurting 0.25° grid joins
+    s = s.simplify(0.01, preserve_topology=True)
+    rows.append((name, iso3, s.wkt))
+
+print(f"Parsed {len(rows)} countries")
+
+# COMMAND ----------
+# DBTITLE 1,Write to Delta
+schema = StructType([
+    StructField("country_name", StringType(), False),
+    StructField("iso3",         StringType(), True),
+    StructField("geometry_wkt", StringType(), False),
+])
+
+df = spark.createDataFrame(rows, schema)
+
+spark.sql(f"CREATE CATALOG IF NOT EXISTS {CATALOG}")
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
+
+(df.write
+   .format("delta")
+   .mode("overwrite")
+   .saveAsTable(TBL_COUNTRIES))
+
+print(f"Written {df.count()} rows → {TBL_COUNTRIES}")
+display(spark.table(TBL_COUNTRIES).drop("geometry_wkt"))
