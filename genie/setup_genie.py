@@ -85,6 +85,25 @@ if space_id is None:
     print(f"Created new space: {space_id}")
 
 # COMMAND ----------
+# DBTITLE 1,Grant account users CAN_USE on the space
+perm_body = {
+    "access_control_list": [
+        {"group_name": "users", "permission_level": "CAN_USE"},
+        {"group_name": "admins", "permission_level": "CAN_MANAGE"},
+    ]
+}
+try:
+    r = requests.patch(
+        f"{_host}/api/2.0/permissions/genie/rooms/{space_id}",
+        headers=_hdrs,
+        json=perm_body,
+        timeout=30,
+    )
+    print(f"Permission grant status: {r.status_code} {r.text[:200]}")
+except Exception as e:
+    print(f"Permission grant failed (non-fatal): {e}")
+
+# COMMAND ----------
 print(f"\nGenie Space ID: {space_id}")
 print(f"Name          : {GENIE_SPACE_NAME}")
 print(f"Tables        : {GENIE_TABLES}")
