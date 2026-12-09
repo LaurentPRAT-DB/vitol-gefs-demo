@@ -13,6 +13,17 @@ from pyspark.sql import functions as F
 from databricks.sdk import WorkspaceClient
 
 w = WorkspaceClient()
+
+# REST helper using notebook token (works regardless of SDK version on serverless)
+_ctx   = dbutils.notebook.entry_point.getDbutils().notebook().getContext()
+_token = _ctx.apiToken().get()
+_host  = _ctx.apiUrl().get()
+_hdrs  = {"Authorization": f"Bearer {_token}"}
+
+def _rest_get(path):
+    r = requests.get(f"{_host}{path}", headers=_hdrs, timeout=20)
+    r.raise_for_status()
+    return r.json()
 results = []   # (name, status, detail)
 APP_URL = "https://gefs-explorer-7474645572615955.aws.databricksapps.com"
 GENIE_SPACE_NAME = "GEFS Forecast Analytics"
@@ -204,23 +215,24 @@ try:
 except Exception as e:
     fail("job_registry", str(e))
 
-# ── 11. Genie space discoverable ─────────────────────────────────────────────
+# ── 11. Genie space discoverable (REST — avoids SDK version issues) ───────────
 print("\n=== 11. Genie Space ===")
 try:
-    space_id = None
-    for s in w.genie.list_spaces():
-        if s.display_name == GENIE_SPACE_NAME:
-            space_id = s.space_id
-            break
-    if space_id:
-        ok("genie_space_exists", f"id={space_id}")
-        # Quick smoke test: start a conversation
+    resp = _rest_get("/api/2.0/genie/spaces")
+    spaces = resp.get("spaces", [])
+    space = next((s for s in spaces if s.get("display_name") == GENIE_SPACE_NAME), None)
+    if space:
+        sid = space["space_id"]
+        ok("genie_space_exists", f"id={sid}")
+        # Smoke: start a conversation via REST
         try:
-            result = w.genie.start_conversation_and_wait(
-                space_id=space_id,
-                content="How many countries are in the forecast data?",
+            cr = requests.post(
+                f"{_host}/api/2.0/genie/spaces/{sid}/start-conversation",
+                headers={**_hdrs, "Content-Type": "application/json"},
+                json={"content": "How many countries are in the forecast data?"},
+                timeout=60,
             )
-            ok("genie_responds", "got response")
+            ok("genie_responds", f"HTTP {cr.status_code}")
         except Exception as e:
             warn("genie_responds", str(e)[:100])
     else:

@@ -46,11 +46,20 @@ w = get_client()
 
 @st.cache_data(ttl=1800)
 def _get_genie_space_id() -> str:
-    """Auto-discover Genie space by display name — no manual ID needed."""
+    """Auto-discover Genie space by name via REST (avoids SDK version issues)."""
     try:
-        for space in w.genie.list_spaces():
-            if space.display_name == GENIE_SPACE_NAME:
-                return space.space_id
+        import requests as _r
+        host = w.config.host.rstrip("/")
+        token = w.config.token or w.config.azure_client_secret or ""
+        # Try M2M token first; fall back to PAT
+        if not token:
+            token = w.config.oauth_token().access_token
+        hdrs = {"Authorization": f"Bearer {token}"}
+        resp = _r.get(f"{host}/api/2.0/genie/spaces", headers=hdrs, timeout=10)
+        if resp.ok:
+            for s in resp.json().get("spaces", []):
+                if s.get("display_name") == GENIE_SPACE_NAME:
+                    return s["space_id"]
     except Exception:
         pass
     return ""

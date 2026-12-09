@@ -7,7 +7,7 @@
 # MAGIC %run ../notebooks/00_config
 
 # COMMAND ----------
-from databricks.sdk import WorkspaceClient
+import requests
 
 GENIE_SPACE_NAME = "GEFS Forecast Analytics"
 GENIE_DESCRIPTION = (
@@ -17,41 +17,51 @@ GENIE_DESCRIPTION = (
     "sea-level pressure, CAPE) per country and forecast hour."
 )
 GENIE_TABLES = [TBL_COUNTRY_STATS, TBL_COUNTRIES]
-SAMPLE_QUESTIONS = [
-    "Which 10 countries have the highest average temperature at forecast hour 0?",
-    "Compare average precipitation between Germany and France across all forecast hours.",
-    "Show wind speed (U and V components) for the United States at hour 48.",
-    "Which countries have CAPE above 500 J/kg at any forecast hour?",
-    "What is the average temperature trend for Australia over the 5-day forecast?",
-    "List countries with the highest sea level pressure at hour 72.",
-    "Which European countries have relative humidity above 80% at hour 24?",
-    "Show me the sea-level pressure for Japan across all forecast hours.",
-]
+
+# Use Databricks notebook context for auth — works on any compute
+_ctx   = dbutils.notebook.entry_point.getDbutils().notebook().getContext()
+_token = _ctx.apiToken().get()
+_host  = _ctx.apiUrl().get()
+_hdrs  = {"Authorization": f"Bearer {_token}", "Content-Type": "application/json"}
+
+def _genie_get(path):
+    r = requests.get(f"{_host}{path}", headers=_hdrs, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+def _genie_post(path, body):
+    r = requests.post(f"{_host}{path}", headers=_hdrs, json=body, timeout=30)
+    r.raise_for_status()
+    return r.json()
 
 # COMMAND ----------
 # DBTITLE 1,Find existing or create Genie space
-w = WorkspaceClient()
-
 space_id = None
 try:
-    for s in w.genie.list_spaces():
-        if s.display_name == GENIE_SPACE_NAME:
-            space_id = s.space_id
+    resp = _genie_get("/api/2.0/genie/spaces")
+    for s in resp.get("spaces", []):
+        if s.get("display_name") == GENIE_SPACE_NAME:
+            space_id = s["space_id"]
             print(f"Found existing space: {space_id}  ('{GENIE_SPACE_NAME}')")
             break
 except Exception as e:
     print(f"Error listing spaces: {e}")
 
 if space_id is None:
-    warehouses = list(w.warehouses.list())
-    wh = next((wh for wh in warehouses if wh.state and wh.state.value == "RUNNING"), warehouses[0])
-    space = w.genie.create_space(
-        display_name=GENIE_SPACE_NAME,
-        description=GENIE_DESCRIPTION,
-        warehouse_id=wh.id,
-        table_identifiers=GENIE_TABLES,
+    # Find a running warehouse
+    whs = _genie_get("/api/2.0/sql/warehouses")
+    wh_id = next(
+        (w["id"] for w in whs.get("warehouses", []) if w.get("state") == "RUNNING"),
+        whs["warehouses"][0]["id"]
     )
-    space_id = space.space_id
+    body = {
+        "display_name":      GENIE_SPACE_NAME,
+        "description":       GENIE_DESCRIPTION,
+        "warehouse_id":      wh_id,
+        "table_identifiers": GENIE_TABLES,
+    }
+    new_space = _genie_post("/api/2.0/genie/spaces", body)
+    space_id = new_space["space_id"]
     print(f"Created new space: {space_id}")
 
 # COMMAND ----------
