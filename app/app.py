@@ -1,7 +1,8 @@
 """GEFS Forecast Explorer — Flask app for Databricks Apps (no WebSocket)."""
 
-import os, json, time, logging, traceback
-from flask import Flask, jsonify, render_template_string, request
+import os, json, time, logging, traceback, sys
+from logging.handlers import RotatingFileHandler
+from flask import Flask, jsonify, render_template_string, request, g
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.jobs import RunLifeCycleState, RunResultState
 
@@ -13,21 +14,49 @@ PIPELINE_JOB_ID  = int(os.getenv("PIPELINE_JOB_ID", "0"))
 DATA_INIT_JOB_ID = int(os.getenv("DATA_INIT_JOB_ID", "0"))
 GENIE_SPACE_NAME = "GEFS Forecast Analytics"
 
-TBL_STATS    = f"{CATALOG}.{SCHEMA}.country_stats"
-LOG_VOLUME   = f"/Volumes/{CATALOG}/{SCHEMA}/gefs_raw_parquet/app_debug.log"
+TBL_STATS  = f"{CATALOG}.{SCHEMA}.country_stats"
+LOG_PATH   = "/tmp/gefs_app.log"
+LOG_VOLUME = f"/Volumes/{CATALOG}/{SCHEMA}/gefs_raw_parquet/app_debug.log"
 
-# ── Logging to Volume ─────────────────────────────────────────────────────
-logging.basicConfig(
-    level=logging.DEBUG,
-    format="%(asctime)s %(levelname)s %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-    ]
-)
+# ── Logging: stdout + rotating file ───────────────────────────────────────
+_fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+_sh  = logging.StreamHandler(sys.stdout)
+_sh.setFormatter(_fmt)
+_fh  = RotatingFileHandler(LOG_PATH, maxBytes=5_000_000, backupCount=2)
+_fh.setFormatter(_fmt)
+logging.basicConfig(level=logging.DEBUG, handlers=[_sh, _fh])
 logger = logging.getLogger(__name__)
+
+# ── Startup diagnostics ────────────────────────────────────────────────────
+logger.info("=" * 60)
 logger.info("GEFS app starting up")
+logger.info(f"Python {sys.version}")
+logger.info(f"PORT={os.getenv('PORT')} CATALOG={CATALOG} SCHEMA={SCHEMA}")
+logger.info(f"WAREHOUSE_ID={WAREHOUSE_ID}")
+logger.info(f"PIPELINE_JOB_ID={PIPELINE_JOB_ID} DATA_INIT_JOB_ID={DATA_INIT_JOB_ID}")
+logger.info(f"DATABRICKS_HOST={os.getenv('DATABRICKS_HOST','(not set)')[:40]}")
+logger.info(f"DATABRICKS_TOKEN={'(set)' if os.getenv('DATABRICKS_TOKEN') else '(not set)'}")
+logger.info("=" * 60)
 
 app = Flask(__name__)
+
+# ── Request logging hooks ─────────────────────────────────────────────────
+@app.before_request
+def log_request_start():
+    g.t0 = time.time()
+    logger.info(f"REQ  {request.method} {request.path} from={request.remote_addr} ua={request.user_agent.string[:40]}")
+
+@app.after_request
+def log_request_end(response):
+    elapsed = (time.time() - g.get("t0", time.time())) * 1000
+    logger.info(f"RESP {request.method} {request.path} → {response.status_code} ({elapsed:.0f}ms)")
+    return response
+
+@app.errorhandler(Exception)
+def handle_exception(e):
+    tb = traceback.format_exc()
+    logger.error(f"UNHANDLED EXCEPTION: {e}\n{tb}")
+    return jsonify({"error": str(e), "traceback": tb}), 500
 
 # ── SDK (lazy) ────────────────────────────────────────────────────────────
 _w = None
@@ -53,23 +82,97 @@ def sql(query: str, limit: int = 500) -> list[dict]:
 
 # ── Routes ────────────────────────────────────────────────────────────────
 
+def _flush_log_to_volume():
+    """Copy /tmp log to UC Volume — called on demand and by background thread."""
+    try:
+        if os.path.exists(LOG_PATH):
+            with open(LOG_PATH) as f:
+                content = f.read()
+            with open(LOG_VOLUME, "w") as vf:
+                vf.write(content)
+            return True
+    except Exception as e:
+        logger.warning(f"Volume log flush failed: {e}")
+    return False
+
+def _start_log_flush_thread():
+    """Background thread: flush log to Volume every 30s."""
+    import threading
+    def _loop():
+        while True:
+            time.sleep(30)
+            _flush_log_to_volume()
+    t = threading.Thread(target=_loop, daemon=True, name="log-flush")
+    t.start()
+    logger.info("Background log-flush thread started")
+
+_start_log_flush_thread()
+
 @app.route("/health")
 def health():
-    return jsonify({"status": "ok", "time": time.time()})
+    return jsonify({"status": "ok", "time": time.time(), "app": "gefs-explorer"})
 
 @app.route("/debug/logs")
 def debug_logs():
-    """Return last 100 log lines from the in-process buffer."""
+    """Return last 200 log lines — readable from Claude Code via app URL."""
+    _flush_log_to_volume()
     try:
-        # Read the Volume log if it exists
-        log_path = f"/Volumes/{CATALOG}/{SCHEMA}/gefs_raw_parquet/app_debug.log"
-        if os.path.exists(log_path):
-            with open(log_path) as f:
-                lines = f.readlines()[-100:]
-            return "<pre>" + "".join(lines) + "</pre>"
+        path = LOG_PATH if os.path.exists(LOG_PATH) else LOG_VOLUME
+        if os.path.exists(path):
+            with open(path) as f:
+                lines = f.readlines()[-200:]
+            return "<pre style='font-size:12px'>" + "".join(lines) + "</pre>"
     except Exception as e:
-        pass
-    return jsonify({"message": "no log file found"})
+        return jsonify({"error": str(e)})
+    return jsonify({"message": "no log file yet"})
+
+@app.route("/debug/env")
+def debug_env():
+    """Return non-sensitive env vars for debugging configuration."""
+    safe_keys = ["CATALOG", "SCHEMA", "SQL_WAREHOUSE_ID", "PIPELINE_JOB_ID",
+                 "DATA_INIT_JOB_ID", "PORT", "DATABRICKS_HOST", "HOME",
+                 "PYTHONPATH", "PWD", "USER", "HOSTNAME"]
+    return jsonify({k: os.getenv(k, "(not set)") for k in safe_keys} | {
+        "DATABRICKS_TOKEN": "(set)" if os.getenv("DATABRICKS_TOKEN") else "(not set)",
+        "DATABRICKS_CLIENT_SECRET": "(set)" if os.getenv("DATABRICKS_CLIENT_SECRET") else "(not set)",
+        "python_version": sys.version,
+        "log_path": LOG_PATH,
+        "log_volume": LOG_VOLUME,
+    })
+
+@app.route("/debug/sql-test")
+def debug_sql_test():
+    """Test SQL warehouse connectivity — returns query time and row count."""
+    t0 = time.time()
+    try:
+        rows = sql(f"SELECT COUNT(*) as n FROM {TBL_STATS} LIMIT 1", limit=1)
+        elapsed = time.time() - t0
+        return jsonify({"status": "ok", "rows": rows, "elapsed_s": round(elapsed, 2),
+                        "warehouse_id": WAREHOUSE_ID, "table": TBL_STATS})
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e),
+                        "traceback": traceback.format_exc()}), 500
+
+@app.route("/debug/sdk-test")
+def debug_sdk_test():
+    """Test WorkspaceClient initialization and basic API call."""
+    t0 = time.time()
+    try:
+        client = w()
+        me = client.current_user.me()
+        elapsed = time.time() - t0
+        return jsonify({"status": "ok", "user": me.user_name,
+                        "elapsed_s": round(elapsed, 2),
+                        "host": client.config.host})
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e),
+                        "traceback": traceback.format_exc()}), 500
+
+@app.route("/debug/flush")
+def debug_flush():
+    """Force-flush the log file to UC Volume and return confirmation."""
+    ok = _flush_log_to_volume()
+    return jsonify({"flushed": ok, "log_path": LOG_PATH, "volume_path": LOG_VOLUME})
 
 @app.route("/api/stats")
 def api_stats():
