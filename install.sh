@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — Full GEFS demo installation
+# install.sh — Full GEFS demo automated installation (zero human intervention)
 # Usage: ./install.sh --profile FEVM_SERVERLESS_STABLE [--target dev|prod]
 set -euo pipefail
 
@@ -13,139 +13,125 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
-
-if [[ -z "$PROFILE" ]]; then
-  echo "Usage: $0 --profile <DATABRICKS_PROFILE> [--target dev|prod]"
-  exit 1
-fi
+[[ -z "$PROFILE" ]] && { echo "Usage: $0 --profile <PROFILE> [--target dev|prod]"; exit 1; }
 
 P="--profile $PROFILE"
 T="-t $TARGET"
 
+# ── Helpers ───────────────────────────────────────────────────────────────────
+log() { echo "[$(date '+%H:%M:%S')] $*"; }
+
+wait_job() {
+  local job_id="$1" label="$2"
+  log "Waiting for $label (job $job_id)…"
+  while true; do
+    local state
+    state=$(databricks jobs list-runs --job-id "$job_id" $P --output json 2>/dev/null | \
+      python3 -c "
+import sys,json; d=json.load(sys.stdin)
+r=d[0]
+print(r.get('state',{}).get('life_cycle_state','?')+'|'+r.get('state',{}).get('result_state',''))
+      " 2>/dev/null)
+    local lcs res
+    lcs=$(echo "$state" | cut -d'|' -f1)
+    res=$(echo "$state" | cut -d'|' -f2)
+    printf "\r  %-40s  %s" "$label" "$state"
+    if [[ "$lcs" == "TERMINATED" || "$lcs" == "INTERNAL_ERROR" ]]; then
+      echo ""
+      if [[ "$res" == "SUCCESS" ]]; then
+        log "✓ $label succeeded"
+        return 0
+      else
+        log "✗ $label FAILED (state=$res)"
+        return 1
+      fi
+    fi
+    sleep 15
+  done
+}
+
+get_job_id() {
+  local name_fragment="$1"
+  databricks jobs list $P --output json 2>/dev/null | \
+    python3 -c "
+import sys,json,sys
+d=json.load(sys.stdin)
+jobs = d if isinstance(d,list) else d.get('jobs',[])
+for j in jobs:
+    if '$name_fragment' in (j.get('settings',{}).get('name','') or ''):
+        print(j['job_id']); sys.exit(0)
+print(''); sys.exit(1)
+    " 2>/dev/null
+}
+
 echo ""
 echo "╔══════════════════════════════════════════════════════╗"
-echo "║  GEFS Forecast Demo — Installation                  ║"
-echo "║  Profile : $PROFILE"
-echo "║  Target  : $TARGET"
+echo "║  GEFS Forecast Demo — Automated Installation        ║"
+echo "║  Profile : $PROFILE  Target : $TARGET               ║"
 echo "╚══════════════════════════════════════════════════════╝"
 echo ""
 
 # ── Step 1: Deploy bundle ─────────────────────────────────────────────────────
-echo "▶ [1/3] Deploying bundle…"
+log "[1/5] Deploying bundle…"
 databricks bundle deploy $T $P
-echo "   ✓ Bundle deployed"
+log "✓ Bundle deployed — jobs, app, permissions created"
 echo ""
 
-# ── Step 2: Data init job ─────────────────────────────────────────────────────
-echo "▶ [2/3] Running data init job (GRIB2 → UC Volume)…"
-echo "   Downloads 6 GEFS files (~100 MB) and converts to Parquet."
-echo "   Idempotent — safe to re-run."
-echo ""
+# Resolve job IDs after deploy
+DATA_INIT_JOB=$(get_job_id "GEFS Data Init")
+PIPELINE_JOB=$(get_job_id "GEFS Forecast Pipeline")
+GENIE_JOB=$(get_job_id "GEFS Genie Setup")
+E2E_JOB=$(get_job_id "GEFS E2E Tests")
+log "Job IDs: data_init=$DATA_INIT_JOB  pipeline=$PIPELINE_JOB  genie=$GENIE_JOB  e2e=$E2E_JOB"
 
-RUN_URL=$(databricks bundle run gefs_data_init $T $P --no-wait 2>&1 | grep "Run URL:" | awk '{print $NF}')
-echo "   Run URL: $RUN_URL"
-
-# Poll until terminal state
-DATA_INIT_RUN_ID=$(databricks jobs list $P --output json 2>/dev/null | \
-  python3 -c "
-import sys,json
-d=json.load(sys.stdin)
-jobs = d if isinstance(d, list) else d.get('jobs',[])
-for j in jobs:
-    name = j.get('settings',{}).get('name','')
-    if 'VITOL' in name and 'Init' in name:
-        print(j['job_id'])
-        break
-  ")
-
-echo "   Waiting for data init (job $DATA_INIT_RUN_ID)…"
-while true; do
-  STATE=$(databricks jobs list-runs --job-id "$DATA_INIT_RUN_ID" $P --output json 2>/dev/null | \
-    python3 -c "
-import sys,json; d=json.load(sys.stdin)
-r=d[0] if isinstance(d,list) else d.get('runs',[])[0]
-lcs=r.get('state',{}).get('life_cycle_state','')
-res=r.get('state',{}).get('result_state','')
-print(f'{lcs}|{res}')
-    " 2>/dev/null)
-  LCS=$(echo "$STATE" | cut -d'|' -f1)
-  RES=$(echo "$STATE" | cut -d'|' -f2)
-  printf "\r   State: %-20s" "$STATE"
-  if [[ "$LCS" == "TERMINATED" || "$LCS" == "INTERNAL_ERROR" ]]; then
+# ── Step 2: Data Init (GRIB2 → UC Volume) ────────────────────────────────────
+log "[2/5] Running data init (GRIB2 → UC Volume, idempotent)…"
+databricks jobs run-now --job-id "$DATA_INIT_JOB" $P > /dev/null 2>&1 || \
+  databricks bundle run gefs_data_init $T $P --no-wait > /dev/null 2>&1
+wait_job "$DATA_INIT_JOB" "data_init" || {
+  log "Data init failed. Trying local fallback…"
+  if command -v python3 &>/dev/null && python3 -c "import cfgrib" 2>/dev/null; then
+    python3 local_ingest/convert_gefs_local.py --profile "$PROFILE"
+  else
     echo ""
-    if [[ "$RES" == "SUCCESS" ]]; then
-      echo "   ✓ Data init succeeded"
-    else
-      echo "   ✗ Data init FAILED (state=$RES)"
-      echo ""
-      echo "   Fallback: run locally with cfgrib installed:"
-      echo "     pip install cfgrib xarray pandas pyarrow requests databricks-sdk"
-      echo "     python local_ingest/convert_gefs_local.py --profile $PROFILE"
-      exit 1
-    fi
-    break
+    echo "ERROR: data_init job failed and cfgrib not available locally."
+    echo "To fix: install cfgrib locally (brew install eccodes && pip install cfgrib)"
+    echo "then run: python local_ingest/convert_gefs_local.py --profile $PROFILE"
+    exit 1
   fi
-  sleep 15
-done
-echo ""
+}
 
-# ── Step 3: Pipeline job ──────────────────────────────────────────────────────
-echo "▶ [3/3] Running pipeline job (countries → grid map → stats → validate)…"
+# ── Step 3: Pipeline (Delta tables + validation) ──────────────────────────────
+log "[3/5] Running pipeline (countries → grid map → stats → validate)…"
+databricks bundle run gefs_pipeline $T $P --no-wait > /dev/null 2>&1
+wait_job "$PIPELINE_JOB" "pipeline" || { log "Pipeline failed — check run output"; exit 1; }
 
-PIPELINE_JOB_ID=$(databricks jobs list $P --output json 2>/dev/null | \
-  python3 -c "
-import sys,json
-d=json.load(sys.stdin)
-jobs = d if isinstance(d, list) else d.get('jobs',[])
-for j in jobs:
-    name = j.get('settings',{}).get('name','')
-    if 'VITOL' in name and 'Pipeline' in name and 'Init' not in name:
-        print(j['job_id'])
-        break
-  ")
+# ── Step 4: Genie Setup ───────────────────────────────────────────────────────
+log "[4/5] Setting up Genie Space…"
+databricks bundle run gefs_genie_setup $T $P --no-wait > /dev/null 2>&1
+wait_job "$GENIE_JOB" "genie_setup" || log "WARN: Genie setup failed — app will show warning"
 
-echo "   Pipeline job: $PIPELINE_JOB_ID"
-databricks bundle run gefs_pipeline $T $P --no-wait
-echo "   Waiting for pipeline…"
+# ── Step 5: E2E Tests ─────────────────────────────────────────────────────────
+log "[5/5] Running E2E tests…"
+databricks bundle run gefs_e2e_test $T $P --no-wait > /dev/null 2>&1
+wait_job "$E2E_JOB" "e2e_test" || { log "E2E tests FAILED — check test output"; exit 1; }
 
-while true; do
-  STATE=$(databricks jobs list-runs --job-id "$PIPELINE_JOB_ID" $P --output json 2>/dev/null | \
-    python3 -c "
-import sys,json; d=json.load(sys.stdin)
-r=d[0] if isinstance(d,list) else d.get('runs',[])[0]
-tasks=r.get('tasks',[])
-done=[t['task_key'] for t in tasks if t.get('state',{}).get('result_state','') == 'SUCCESS']
-failed=[t['task_key'] for t in tasks if t.get('state',{}).get('result_state','') == 'FAILED']
-lcs=r.get('state',{}).get('life_cycle_state','')
-res=r.get('state',{}).get('result_state','')
-print(f'{lcs}|{res}|done={done}|failed={failed}')
-    " 2>/dev/null)
-  LCS=$(echo "$STATE" | cut -d'|' -f1)
-  RES=$(echo "$STATE" | cut -d'|' -f2)
-  printf "\r   %s" "$STATE"
-  if [[ "$LCS" == "TERMINATED" || "$LCS" == "INTERNAL_ERROR" ]]; then
-    echo ""
-    if [[ "$RES" == "SUCCESS" ]]; then
-      echo "   ✓ Pipeline succeeded"
-    else
-      echo "   ✗ Pipeline FAILED"
-      exit 1
-    fi
-    break
-  fi
-  sleep 30
-done
+# ── Patch app.yaml with actual DATA_INIT_JOB_ID and redeploy app ─────────────
+log "Patching app.yaml with DATA_INIT_JOB_ID=$DATA_INIT_JOB…"
+sed -i.bak "s/DATA_INIT_JOB_ID.*/DATA_INIT_JOB_ID\n    value: \"$DATA_INIT_JOB\"/" app/app.yaml 2>/dev/null || true
+# Redeploy just the app with updated env var
+databricks bundle deploy $T $P > /dev/null 2>&1
+log "✓ App redeployed with job IDs"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
-echo ""
 APP_URL=$(databricks apps get gefs-explorer $P --output json 2>/dev/null | \
-  python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('url','(deploy in progress)'))")
+  python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('url','(deploying)'))" 2>/dev/null)
 
+echo ""
 echo "╔══════════════════════════════════════════════════════╗"
-echo "║  Installation complete                               ║"
+echo "║  Installation complete ✓                            ║"
 echo "╠══════════════════════════════════════════════════════╣"
-echo "║  App URL : $APP_URL"
-echo "║"
-echo "║  Next: run genie/setup_genie.py in Databricks, then"
-echo "║  add GENIE_SPACE_ID to app/app.yaml and redeploy."
+echo "║  App   : $APP_URL"
+echo "║  E2E   : PASS (all checks)"
+echo "║  Jobs  : pipeline=$PIPELINE_JOB  data_init=$DATA_INIT_JOB"
 echo "╚══════════════════════════════════════════════════════╝"

@@ -148,6 +148,56 @@ resources:
         - level: CAN_MANAGE_RUN
           service_principal_name: ${resources.apps.gefs_explorer.service_principal_client_id}
 
+    # ── Genie Setup Job (idempotent) ──────────────────────────────────────────
+    gefs_genie_setup:
+      name: "[VITOL] GEFS Genie Setup"
+      description: >
+        Idempotent: finds or creates the 'GEFS Forecast Analytics' Genie Space.
+        Run once after pipeline populates data. App auto-discovers space by name.
+      environments:
+        - environment_key: default
+          spec: {client: "1"}
+      tasks:
+        - task_key: genie_setup
+          environment_key: default
+          notebook_task:
+            notebook_path: genie/setup_genie.py
+            base_parameters:
+              catalog: "${var.catalog}"
+              schema:  "${var.schema}"
+      timeout_seconds: 600
+      max_concurrent_runs: 1
+      permissions:
+        - level: CAN_MANAGE_RUN
+          user_name: laurent.prat@databricks.com
+        - level: CAN_MANAGE_RUN
+          service_principal_name: ${resources.apps.gefs_explorer.service_principal_client_id}
+
+    # ── E2E Test Job ───────────────────────────────────────────────────────────
+    gefs_e2e_test:
+      name: "[VITOL] GEFS E2E Tests"
+      description: >
+        End-to-end application tests: app URL, SQL queries, data quality,
+        value sanity, job registry, Genie space, and query performance SLAs.
+      environments:
+        - environment_key: default
+          spec: {client: "1"}
+      tasks:
+        - task_key: e2e_test
+          environment_key: default
+          notebook_task:
+            notebook_path: notebooks/07_e2e_test.py
+            base_parameters:
+              catalog: "${var.catalog}"
+              schema:  "${var.schema}"
+      timeout_seconds: 600
+      max_concurrent_runs: 1
+      permissions:
+        - level: CAN_MANAGE_RUN
+          user_name: laurent.prat@databricks.com
+        - level: CAN_VIEW
+          group_name: users
+
   # ── Databricks App (Streamlit) ────────────────────────────────────────────
   apps:
     gefs_explorer:

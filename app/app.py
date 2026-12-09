@@ -11,8 +11,9 @@ from databricks.sdk.service.jobs import RunLifeCycleState, RunResultState
 # ── Config ──────────────────────────────────────────────────────────────────
 CATALOG         = os.getenv("CATALOG", "serverless_stable_3n0ihb_catalog")
 SCHEMA          = os.getenv("SCHEMA", "gefs")
-GENIE_SPACE_ID  = os.getenv("GENIE_SPACE_ID", "")   # set after setup_genie.py
-PIPELINE_JOB_ID = int(os.getenv("PIPELINE_JOB_ID", "0"))  # set after DABs deploy
+PIPELINE_JOB_ID = int(os.getenv("PIPELINE_JOB_ID", "0"))
+DATA_INIT_JOB_ID = int(os.getenv("DATA_INIT_JOB_ID", "0"))
+GENIE_SPACE_NAME = "GEFS Forecast Analytics"  # discovered at runtime
 
 TBL_STATS    = f"{CATALOG}.{SCHEMA}.country_stats"
 TBL_COUNTRIES = f"{CATALOG}.{SCHEMA}.country_polygons"
@@ -42,6 +43,17 @@ def get_client():
     return WorkspaceClient()
 
 w = get_client()
+
+@st.cache_data(ttl=1800)
+def _get_genie_space_id() -> str:
+    """Auto-discover Genie space by display name — no manual ID needed."""
+    try:
+        for space in w.genie.list_spaces():
+            if space.display_name == GENIE_SPACE_NAME:
+                return space.space_id
+    except Exception:
+        pass
+    return ""
 
 @st.cache_data(ttl=600)
 def _get_warehouse_id() -> str:
@@ -253,12 +265,12 @@ elif page == "⚙️ Run Pipeline":
     st.caption("Triggers the full end-to-end ingestion job on Databricks.")
 
     if PIPELINE_JOB_ID == 0:
-        st.warning(
-            "Pipeline job not configured. Deploy with DABs first "
-            "then set `PIPELINE_JOB_ID` environment variable."
-        )
+        st.warning("Pipeline job not configured. Run `./install.sh` to deploy.")
     else:
         col1, col2 = st.columns(2)
+        if DATA_INIT_JOB_ID > 0 and col2.button("🔄 Re-init GRIB2 Data"):
+            run = w.jobs.run_now(job_id=DATA_INIT_JOB_ID)
+            st.info(f"Data init started (run #{run.run_id})")
         if col1.button("▶ Run Pipeline", type="primary"):
             run = w.jobs.run_now(job_id=PIPELINE_JOB_ID)
             st.session_state["run_id"] = run.run_id
@@ -297,10 +309,11 @@ elif page == "💬 Ask Genie":
     st.title("💬 Ask Genie about GEFS Forecasts")
     st.caption("Natural-language queries over the country statistics table.")
 
-    if not GENIE_SPACE_ID:
+    space_id = _get_genie_space_id()
+    if not space_id:
         st.warning(
-            "Genie Space not configured. Run `genie/setup_genie.py` notebook, "
-            "then set `GENIE_SPACE_ID` env var."
+            f"Genie Space '{GENIE_SPACE_NAME}' not found. "
+            "Run the **gefs_genie_setup** job from Databricks to create it."
         )
     else:
         if "genie_history" not in st.session_state:
@@ -324,13 +337,13 @@ elif page == "💬 Ask Genie":
                     conv_id = st.session_state.get("genie_conversation_id")
                     if conv_id:
                         result = w.genie.ask_question_and_wait(
-                            space_id=GENIE_SPACE_ID,
+                            space_id=space_id,
                             conversation_id=conv_id,
                             content=question,
                         )
                     else:
                         result = w.genie.start_conversation_and_wait(
-                            space_id=GENIE_SPACE_ID,
+                            space_id=space_id,
                             content=question,
                         )
                         st.session_state["genie_conversation_id"] = result.conversation_id

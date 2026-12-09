@@ -14,6 +14,8 @@ env:
     value: gefs
   - name: SQL_WAREHOUSE_ID
     value: b868e84cedeb4262
-  # GENIE_SPACE_ID: set after running genie/setup_genie.py
   - name: PIPELINE_JOB_ID
     value: "139368445451878"
+  - name: DATA_INIT_JOB_ID
+    value: "0"   # filled in by install.sh after first deploy
+  # GENIE_SPACE_ID removed — app auto-discovers by name via SDK
