@@ -2,7 +2,7 @@
 
 import os, json, time, logging, traceback, sys
 from logging.handlers import RotatingFileHandler
-from flask import Flask, jsonify, render_template_string, request, g
+from flask import Flask, jsonify, render_template_string, request, g, Response
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.jobs import RunLifeCycleState, RunResultState
 
@@ -577,10 +577,14 @@ loadSelects();
 </body>
 </html>"""
 
+@app.route("/favicon.ico")
+def favicon():
+    return Response(status=204)
+
 @app.route("/")
 def index():
     logger.info("GET /")
-    return render_template_string(HTML)
+    return Response(HTML, mimetype="text/html")
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8050"))
