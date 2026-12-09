@@ -36,7 +36,6 @@ raw_df = (
          .parquet(VOLUME_PATH)
 )
 print(f"Schema: {raw_df.dtypes}")
-print(f"Partitions before write: {raw_df.rdd.getNumPartitions()}")
 
 (raw_df.write
        .format("delta")
