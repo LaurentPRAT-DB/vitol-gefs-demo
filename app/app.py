@@ -235,46 +235,80 @@ def job_status(run_id):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+_SCHEMA_HINT = f"""
+Tables in {CATALOG}.{SCHEMA}:
+- country_stats(country_name STRING, variable STRING, avg_value DOUBLE, min_value DOUBLE, max_value DOUBLE, run_date DATE, member STRING, forecast_hour INT)
+  variables: temperature_2m, wind_u_10m, wind_v_10m, total_precipitation, relative_humidity_2m, sea_level_pressure, cape
+- country_polygons(country_name STRING, iso_a3 STRING, geometry STRING)
+Use only these tables. Return ONLY a SQL SELECT statement, nothing else.
+""".strip()
+
 @app.route("/api/genie/ask", methods=["POST"])
 def genie_ask():
-    import requests as _r
-    body = request.json or {}
+    body     = request.json or {}
     question = body.get("question", "")
-    conv_id  = body.get("conversation_id")
     if not question:
         return jsonify({"error": "question required"}), 400
+    genie_url = f"https://{os.getenv('DATABRICKS_HOST','').lstrip('https://')}/genie/rooms/{GENIE_SPACE_ID}"
     try:
-        host  = os.getenv("DATABRICKS_HOST", "").rstrip("/")
-        if host and not host.startswith("http"):
-            host = f"https://{host}"
-        # Genie requires user token (OBO); FEVM Apps injects it per-request
-        token = (request.headers.get("X-Forwarded-Access-Token")
-                 or os.getenv("DATABRICKS_TOKEN", "")
-                 or os.getenv("DATABRICKS_CLIENT_SECRET", ""))
-        hdrs  = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        # Step 1: generate SQL via ai_query (uses SP token through SDK — works)
+        gen_sql = (
+            f"SELECT ai_query('databricks-meta-llama-3-3-70b-instruct',"
+            f" 'Schema:\\n{_SCHEMA_HINT}\\n\\nQuestion: {question.replace(chr(39), chr(39)+chr(39))}"
+            f"\\n\\nReturn ONLY a SQL SELECT, no explanation.') AS sql_text"
+        )
+        logger.info(f"Genie text2sql: {question[:80]}")
+        gen_result = w().statement_execution.execute_statement(
+            statement=gen_sql, warehouse_id=WAREHOUSE_ID, wait_timeout="30s"
+        )
+        raw_sql = None
+        if gen_result.result and gen_result.result.data_array:
+            raw_sql = gen_result.result.data_array[0][0].strip()
+            # strip markdown fences if present
+            if raw_sql.startswith("```"):
+                raw_sql = "\n".join(
+                    l for l in raw_sql.splitlines()
+                    if not l.startswith("```")
+                ).strip()
+        logger.info(f"Generated SQL: {(raw_sql or '')[:200]}")
 
-        space_id = GENIE_SPACE_ID
+        if not raw_sql or not raw_sql.upper().startswith("SELECT"):
+            return jsonify({
+                "answer": raw_sql or "Could not generate SQL for that question.",
+                "genie_url": genie_url
+            })
 
-        genie_url = f"{host}/genie/rooms/{space_id}"
-        if conv_id:
-            resp = _r.post(f"{host}/api/2.0/genie/spaces/{space_id}/conversations/{conv_id}/messages",
-                           headers=hdrs, json={"content": question}, timeout=90)
+        # Step 2: execute generated SQL — prefix with catalog.schema
+        qualified = raw_sql.replace(
+            "FROM country_stats", f"FROM {CATALOG}.{SCHEMA}.country_stats"
+        ).replace(
+            "FROM country_polygons", f"FROM {CATALOG}.{SCHEMA}.country_polygons"
+        )
+        exec_result = w().statement_execution.execute_statement(
+            statement=qualified, warehouse_id=WAREHOUSE_ID, wait_timeout="50s"
+        )
+        rows, cols = [], []
+        if exec_result.manifest and exec_result.manifest.schema:
+            cols = [c.name for c in exec_result.manifest.schema.columns]
+        if exec_result.result and exec_result.result.data_array:
+            rows = exec_result.result.data_array[:50]
+
+        # Format as markdown table
+        if cols and rows:
+            header = "| " + " | ".join(cols) + " |"
+            sep    = "| " + " | ".join("---" for _ in cols) + " |"
+            body_rows = [("| " + " | ".join(str(v) for v in r) + " |") for r in rows]
+            answer = "\n".join([header, sep] + body_rows)
+            if len(exec_result.result.data_array) > 50:
+                answer += f"\n\n*Showing 50 of {len(exec_result.result.data_array)} rows*"
         else:
-            resp = _r.post(f"{host}/api/2.0/genie/spaces/{space_id}/start-conversation",
-                           headers=hdrs, json={"content": question}, timeout=90)
-        if resp.status_code in (401, 403):
-            logger.warning(f"Genie {resp.status_code} — returning direct link")
-            return jsonify({"genie_url": genie_url,
-                            "error": f"Open Genie directly (auth scope limitation: {resp.status_code})"}), 200
-        try:
-            data = resp.json()
-        except Exception:
-            logger.error(f"Genie non-JSON {resp.status_code}: {resp.text[:200]}")
-            return jsonify({"error": f"Genie returned {resp.status_code}", "genie_url": genie_url}), 200
-        return jsonify(data), resp.status_code
+            answer = "Query returned no results."
+
+        return jsonify({"answer": answer, "sql": qualified, "genie_url": genie_url})
+
     except Exception as e:
         logger.error(traceback.format_exc())
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": str(e), "genie_url": genie_url}), 500
 
 # ── Main page ─────────────────────────────────────────────────────────────
 HTML = """<!DOCTYPE html>
@@ -492,14 +526,32 @@ async function sendMsg() {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({question:q, conversation_id:convId})
     }).then(r=>r.json());
-    if (r.conversation_id) convId = r.conversation_id;
     document.querySelector('.bubble.thinking')?.remove();
-    if (r.genie_url) {
-      addMsg(`<a href="${r.genie_url}" target="_blank" style="color:#ff6b35;font-weight:600;">Open in Databricks Genie ↗</a><br><small style="color:#9ca3af;">${r.error||''}</small>`, 'bot');
+    let html = '';
+    if (r.answer) {
+      // render simple markdown table
+      html = r.answer.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      if (html.includes('|')) {
+        const lines = html.split('\n');
+        let tbl = '<table style="border-collapse:collapse;font-size:13px;margin-top:8px;">';
+        lines.forEach((ln,i) => {
+          if (ln.match(/^[\|\s\-:]+$/)) return;
+          const cells = ln.split('|').filter((_,j,a)=>j>0&&j<a.length-1);
+          const tag = i===0 ? 'th' : 'td';
+          const style = i===0 ? 'style="padding:4px 8px;border:1px solid #2a2d3a;background:#1c1e26;"' : 'style="padding:4px 8px;border:1px solid #2a2d3a;"';
+          tbl += '<tr>'+cells.map(c=>`<${tag} ${style}>${c.trim()}</${tag}>`).join('')+'</tr>';
+        });
+        tbl += '</table>';
+        html = tbl;
+      }
+      if (r.genie_url) html += `<br><small><a href="${r.genie_url}" target="_blank" style="color:#9ca3af;">Open in Genie ↗</a></small>`;
+    } else if (r.error) {
+      html = `<span style="color:#f87171;">${r.error}</span>`;
+      if (r.genie_url) html += ` — <a href="${r.genie_url}" target="_blank" style="color:#ff6b35;">Open Genie ↗</a>`;
     } else {
-      const text = r.messages?.[0]?.content || r.message?.content || r.answer || r.error || JSON.stringify(r).slice(0,300);
-      addMsg(text, 'bot');
+      html = JSON.stringify(r).slice(0,300);
     }
+    addMsg(html, 'bot');
   } catch(e) {
     document.querySelector('.bubble.thinking')?.remove();
     addMsg('Error: '+e.message, 'bot');
