@@ -315,94 +315,343 @@ HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GEFS Forecast Explorer</title>
+<title>GEFS Forecast Analytics · Vitol</title>
 <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
 <style>
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;margin:0;background:#0f1117;color:#fafafa;}
-  header{background:#1c1e26;padding:16px 24px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #2a2d3a;}
-  header h1{margin:0;font-size:20px;font-weight:600;}
-  nav{background:#1c1e26;padding:0 24px;border-bottom:1px solid #2a2d3a;display:flex;gap:4px;}
-  nav button{background:none;border:none;color:#9ca3af;padding:12px 16px;cursor:pointer;font-size:14px;border-bottom:2px solid transparent;}
-  nav button.active{color:#ff6b35;border-bottom-color:#ff6b35;}
-  .tab{display:none;padding:24px;} .tab.active{display:block;}
-  select,input{background:#1c1e26;border:1px solid #2a2d3a;color:#fafafa;padding:8px 12px;border-radius:6px;font-size:14px;}
-  .btn{background:#ff6b35;color:#fff;border:none;padding:10px 20px;border-radius:6px;cursor:pointer;font-size:14px;font-weight:500;}
-  .btn:hover{background:#e55a28;}
-  .btn-sec{background:#2a2d3a;color:#fafafa;}
-  .row{display:flex;gap:16px;align-items:center;margin-bottom:16px;flex-wrap:wrap;}
-  #status{padding:8px 12px;border-radius:6px;font-size:13px;}
-  .ok{background:#14532d;color:#86efac;} .err{background:#450a0a;color:#fca5a5;}
-  .chat-box{background:#1c1e26;border:1px solid #2a2d3a;border-radius:8px;padding:16px;min-height:200px;max-height:400px;overflow-y:auto;margin-bottom:12px;}
-  .msg-user{text-align:right;margin:8px 0;} .msg-bot{text-align:left;margin:8px 0;}
-  .bubble{display:inline-block;padding:8px 14px;border-radius:12px;max-width:80%;font-size:14px;line-height:1.5;}
-  .msg-user .bubble{background:#ff6b35;color:#fff;} .msg-bot .bubble{background:#2a2d3a;}
-  .chat-input{display:flex;gap:8px;} .chat-input input{flex:1;}
-  pre{background:#1c1e26;padding:16px;border-radius:8px;font-size:12px;overflow-x:auto;}
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#070c18;--surface:#0d1424;--surface2:#111d30;--border:#1e2d45;
+  --accent:#3b82f6;--accent-glow:rgba(59,130,246,.15);
+  --green:#10b981;--amber:#f59e0b;--red:#ef4444;
+  --text:#e2e8f0;--muted:#64748b;--faint:#1e293b;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  background:var(--bg);color:var(--text);min-height:100vh;line-height:1.5;}
+
+/* ── HEADER ── */
+header{
+  background:linear-gradient(135deg,#0a1628 0%,#0d1e3a 100%);
+  border-bottom:1px solid var(--border);
+  padding:0 28px;height:64px;display:flex;align-items:center;gap:16px;
+  position:sticky;top:0;z-index:100;
+}
+.logo{width:32px;height:32px;background:var(--accent);border-radius:8px;
+  display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;}
+.hdr-text h1{font-size:16px;font-weight:700;letter-spacing:-.3px;color:#f1f5f9;}
+.hdr-text p{font-size:11px;color:var(--muted);margin-top:1px;}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:12px;}
+.badge{background:var(--faint);border:1px solid var(--border);border-radius:20px;
+  padding:4px 12px;font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px;}
+.badge b{color:var(--accent);}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);
+  box-shadow:0 0 6px var(--green);animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* ── STATS BAR ── */
+.stats-bar{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:12px;
+  padding:16px 28px;border-bottom:1px solid var(--border);
+  background:var(--surface);
+}
+.stat-card{
+  background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+  padding:12px 16px;display:flex;align-items:center;gap:12px;
+}
+.stat-icon{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;
+  justify-content:center;font-size:17px;flex-shrink:0;}
+.stat-icon.blue{background:rgba(59,130,246,.12);}
+.stat-icon.green{background:rgba(16,185,129,.12);}
+.stat-icon.amber{background:rgba(245,158,11,.12);}
+.stat-icon.purple{background:rgba(139,92,246,.12);}
+.stat-val{font-size:20px;font-weight:700;color:var(--text);line-height:1;}
+.stat-lbl{font-size:11px;color:var(--muted);margin-top:2px;}
+
+/* ── NAV ── */
+nav{
+  background:var(--surface);border-bottom:1px solid var(--border);
+  padding:0 28px;display:flex;gap:4px;
+}
+nav button{
+  background:none;border:none;border-bottom:2px solid transparent;
+  color:var(--muted);padding:14px 16px;cursor:pointer;font-size:13px;font-weight:500;
+  display:flex;align-items:center;gap:7px;transition:color .15s;white-space:nowrap;
+}
+nav button:hover{color:var(--text);}
+nav button.active{color:var(--accent);border-bottom-color:var(--accent);}
+.nav-icon{font-size:14px;}
+
+/* ── TABS ── */
+.tab{display:none;padding:24px 28px;} .tab.active{display:block;}
+
+/* ── CARDS ── */
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:20px;margin-bottom:16px;
+}
+.card-header{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border);
+}
+.card-title{font-size:14px;font-weight:600;color:var(--text);}
+.card-sub{font-size:12px;color:var(--muted);margin-top:2px;}
+
+/* ── CONTROLS ── */
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:0;}
+.ctrl-group{display:flex;flex-direction:column;gap:4px;}
+.ctrl-group label{font-size:11px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.5px;}
+select,input[type=text]{
+  background:var(--surface2);border:1px solid var(--border);color:var(--text);
+  padding:8px 12px;border-radius:8px;font-size:13px;min-width:160px;
+  transition:border-color .15s;outline:none;
+}
+select:focus,input[type=text]:focus{border-color:var(--accent);}
+select:hover,input[type=text]:hover{border-color:#2d4a6e;}
+
+/* ── BUTTONS ── */
+.btn{
+  background:var(--accent);color:#fff;border:none;padding:9px 18px;
+  border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;
+  display:inline-flex;align-items:center;gap:6px;transition:all .15s;
+  text-decoration:none;
+}
+.btn:hover{background:#2563eb;box-shadow:0 0 16px var(--accent-glow);}
+.btn-sec{background:var(--surface2);color:var(--text);border:1px solid var(--border);}
+.btn-sec:hover{background:var(--faint);}
+.btn-ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);padding:7px 14px;}
+.btn-ghost:hover{background:var(--accent-glow);}
+
+/* ── STATUS ── */
+.status-pill{padding:6px 12px;border-radius:20px;font-size:12px;font-weight:600;}
+.ok{background:rgba(16,185,129,.12);color:var(--green);border:1px solid rgba(16,185,129,.25);}
+.err{background:rgba(239,68,68,.12);color:var(--red);border:1px solid rgba(239,68,68,.25);}
+
+/* ── CHAT ── */
+.chat-wrap{display:flex;flex-direction:column;height:calc(100vh - 340px);min-height:400px;}
+.chat-msgs{
+  flex:1;overflow-y:auto;padding:16px;
+  background:var(--surface2);border:1px solid var(--border);border-radius:12px 12px 0 0;
+  display:flex;flex-direction:column;gap:12px;
+}
+.chat-msgs::-webkit-scrollbar{width:4px;}
+.chat-msgs::-webkit-scrollbar-track{background:transparent;}
+.chat-msgs::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+.msg-user{align-self:flex-end;max-width:72%;}
+.msg-bot{align-self:flex-start;max-width:88%;}
+.bubble{
+  padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.6;word-break:break-word;
+}
+.msg-user .bubble{background:var(--accent);color:#fff;border-radius:12px 12px 2px 12px;}
+.msg-bot .bubble{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:12px 12px 12px 2px;color:var(--text);
+}
+.typing-dots span{display:inline-block;width:5px;height:5px;border-radius:50%;
+  background:var(--muted);animation:dot .9s infinite;margin:0 2px;}
+.typing-dots span:nth-child(2){animation-delay:.2s;}
+.typing-dots span:nth-child(3){animation-delay:.4s;}
+@keyframes dot{0%,100%{opacity:.3;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
+.chat-bar{
+  display:flex;gap:8px;padding:12px;
+  background:var(--surface);border:1px solid var(--border);border-top:none;border-radius:0 0 12px 12px;
+}
+.chat-bar input{flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);
+  padding:10px 14px;border-radius:8px;font-size:13px;outline:none;}
+.chat-bar input:focus{border-color:var(--accent);}
+.chat-samples{
+  display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;
+}
+.sample-chip{
+  background:var(--surface2);border:1px solid var(--border);color:var(--muted);
+  padding:5px 12px;border-radius:20px;font-size:12px;cursor:pointer;transition:all .15s;
+}
+.sample-chip:hover{border-color:var(--accent);color:var(--accent);}
+
+/* ── TABLES (AI results) ── */
+.result-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;}
+.result-table th{
+  background:var(--faint);color:var(--muted);font-weight:600;text-align:left;
+  padding:7px 10px;border-bottom:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:.4px;
+}
+.result-table td{padding:7px 10px;border-bottom:1px solid var(--border);color:var(--text);}
+.result-table tr:last-child td{border-bottom:none;}
+.result-table tr:hover td{background:var(--surface2);}
+
+/* ── PRE / LOG ── */
+pre{background:var(--surface2);border:1px solid var(--border);padding:16px;
+  border-radius:10px;font-size:11.5px;overflow-x:auto;color:#94a3b8;line-height:1.7;}
+
+/* ── PIPELINE ── */
+.pipeline-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.pipeline-info{
+  font-size:12px;color:var(--muted);margin-top:16px;
+  display:grid;grid-template-columns:repeat(2,1fr);gap:8px;
+}
+.info-row{display:flex;justify-content:space-between;padding:6px 0;
+  border-bottom:1px solid var(--border);}
+.info-row:last-child{border-bottom:none;}
+.info-key{color:var(--muted);}
+.info-val{color:var(--text);font-weight:500;}
+
+/* ── GENIE LINK ── */
+.genie-banner{
+  background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));
+  border:1px solid rgba(59,130,246,.2);border-radius:10px;
+  padding:12px 16px;margin-bottom:16px;
+  display:flex;align-items:center;gap:12px;
+}
+.genie-banner-text{font-size:13px;color:var(--muted);}
+.genie-banner-text strong{color:var(--text);}
 </style>
 </head>
 <body>
+
 <header>
-  <span style="font-size:24px">🌍</span>
-  <h1>GEFS Forecast Explorer</h1>
-  <span style="margin-left:auto;font-size:12px;color:#9ca3af;">NOAA GEFS 2026-12-01 · 00z</span>
+  <div class="logo">🌍</div>
+  <div class="hdr-text">
+    <h1>GEFS Forecast Analytics</h1>
+    <p>NOAA Global Ensemble Forecast System · Vitol Energy Demo</p>
+  </div>
+  <div class="hdr-right">
+    <div class="badge"><span class="live-dot"></span> <b>Live</b> FEVM · Databricks</div>
+    <div class="badge">📅 Run: 2026-12-01 00z</div>
+  </div>
 </header>
+
+<div class="stats-bar" id="statsBar">
+  <div class="stat-card">
+    <div class="stat-icon blue">🌐</div>
+    <div><div class="stat-val" id="kpi-countries">—</div><div class="stat-lbl">Countries Covered</div></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon green">🌡</div>
+    <div><div class="stat-val">7</div><div class="stat-lbl">Atmospheric Variables</div></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon amber">⏱</div>
+    <div><div class="stat-val">120h</div><div class="stat-lbl">Forecast Horizon</div></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-icon purple">🎲</div>
+    <div><div class="stat-val" id="kpi-rows">—</div><div class="stat-lbl">Data Points Processed</div></div>
+  </div>
+</div>
+
 <nav>
-  <button class="active" onclick="show('map',this)">World Map</button>
-  <button onclick="show('trend',this)">Forecast Trend</button>
-  <button onclick="show('pipeline',this)">Run Pipeline</button>
-  <button onclick="show('genie',this)">Ask Genie</button>
-  <button onclick="show('debug',this)">Debug</button>
+  <button class="active" onclick="show('map',this)"><span class="nav-icon">🗺</span> World Map</button>
+  <button onclick="show('trend',this)"><span class="nav-icon">📈</span> Forecast Trend</button>
+  <button onclick="show('pipeline',this)"><span class="nav-icon">⚡</span> Pipeline</button>
+  <button onclick="show('genie',this)"><span class="nav-icon">🤖</span> Ask AI</button>
+  <button onclick="show('debug',this)"><span class="nav-icon">🔧</span> Debug</button>
 </nav>
 
+<!-- WORLD MAP TAB -->
 <div id="map" class="tab active">
-  <div class="row">
-    <label>Variable <select id="mapVar" onchange="loadMap()"></select></label>
-    <label>Hour <select id="mapHour" onchange="loadMap()"></select></label>
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Global Forecast Map</div>
+        <div class="card-sub">Average value per country · select variable and forecast hour</div>
+      </div>
+      <div class="controls">
+        <div class="ctrl-group">
+          <label>Variable</label>
+          <select id="mapVar" onchange="loadMap()"></select>
+        </div>
+        <div class="ctrl-group">
+          <label>Forecast Hour</label>
+          <select id="mapHour" onchange="loadMap()"></select>
+        </div>
+      </div>
+    </div>
+    <div id="mapChart" style="height:520px;border-radius:8px;overflow:hidden;"></div>
   </div>
-  <div id="mapChart" style="height:500px"></div>
 </div>
 
+<!-- FORECAST TREND TAB -->
 <div id="trend" class="tab">
-  <div class="row">
-    <label>Country <input id="trendCountry" value="Germany" onchange="loadTrend()"></label>
-    <label>Variable <select id="trendVar" onchange="loadTrend()"></select></label>
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Forecast Trend — Country Profile</div>
+        <div class="card-sub">Min / avg / max band across the 5-day ensemble horizon</div>
+      </div>
+      <div class="controls">
+        <div class="ctrl-group">
+          <label>Country</label>
+          <input type="text" id="trendCountry" value="Germany" onchange="loadTrend()">
+        </div>
+        <div class="ctrl-group">
+          <label>Variable</label>
+          <select id="trendVar" onchange="loadTrend()"></select>
+        </div>
+      </div>
+    </div>
+    <div id="trendChart" style="height:420px;border-radius:8px;overflow:hidden;"></div>
   </div>
-  <div id="trendChart" style="height:400px"></div>
 </div>
 
+<!-- PIPELINE TAB -->
 <div id="pipeline" class="tab">
-  <h3>GEFS Pipeline</h3>
-  <div class="row">
-    <button class="btn" onclick="triggerPipeline()">▶ Run Pipeline</button>
-    <span id="status"></span>
+  <div class="card" style="max-width:640px">
+    <div class="card-header">
+      <div>
+        <div class="card-title">⚡ GEFS Forecast Pipeline</div>
+        <div class="card-sub">Ingest GRIB2 → compute country stats → write Delta tables</div>
+      </div>
+    </div>
+    <div class="pipeline-actions">
+      <button class="btn" onclick="triggerPipeline()">▶ Run Pipeline</button>
+      <div id="status" class="status-pill" style="display:none"></div>
+    </div>
+    <div class="pipeline-info">
+      <div class="info-row"><span class="info-key">Catalog</span><span class="info-val">serverless_stable_3n0ihb_catalog</span></div>
+      <div class="info-row"><span class="info-key">Schema</span><span class="info-val">gefs</span></div>
+      <div class="info-row"><span class="info-key">Variables</span><span class="info-val">7 atmospheric</span></div>
+      <div class="info-row"><span class="info-key">Forecast hours</span><span class="info-val">0h → 120h (6 steps)</span></div>
+    </div>
+    <pre id="pipelineLog" style="display:none;margin-top:16px;"></pre>
   </div>
-  <pre id="pipelineLog"></pre>
 </div>
 
+<!-- GENIE TAB -->
 <div id="genie" class="tab">
-  <h3>Ask Genie about GEFS Forecasts</h3>
-  <div style="margin-bottom:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-    <a href="https://fevm-serverless-stable-3n0ihb.cloud.databricks.com/genie/rooms/01f1f3d93bb114d6b9e6b32aabdb42c3"
-       target="_blank" class="btn" style="text-decoration:none;">Open Genie Space ↗</a>
-    <span style="font-size:13px;color:#9ca3af;">Opens the full Databricks Genie conversational interface</span>
-  </div>
-  <div class="chat-box" id="chatBox"></div>
-  <div class="chat-input">
-    <input id="chatInput" placeholder="Which countries have the highest temperature at hour 0?" onkeydown="if(event.key==='Enter')sendMsg()">
-    <button class="btn" onclick="sendMsg()">Ask</button>
-    <button class="btn btn-sec" onclick="clearChat()">Clear</button>
-  </div>
-  <div style="margin-top:12px;font-size:13px;color:#9ca3af;">
-    Sample: "Compare precipitation between Germany and France" ·
-    "Which countries have CAPE above 500?" ·
-    "Show wind speed for Japan"
+  <div style="max-width:800px;margin:0 auto;">
+    <div class="genie-banner">
+      <span style="font-size:22px">🤖</span>
+      <div class="genie-banner-text">
+        <strong>AI-Powered Data Query</strong> — Ask questions in plain English. Powered by Llama 3.3 70B + Databricks SQL.<br>
+        Or <a href="https://fevm-serverless-stable-3n0ihb.cloud.databricks.com/genie/rooms/01f1f3d93bb114d6b9e6b32aabdb42c3"
+              target="_blank" style="color:var(--accent)">open the full Genie Space ↗</a> for the native conversational interface.
+      </div>
+    </div>
+    <div class="chat-wrap">
+      <div class="chat-msgs" id="chatBox">
+        <div class="msg-bot"><div class="bubble">👋 Ask me anything about the GEFS forecast data. I'll generate and run SQL to answer your question.<br><br>Try: <em>"Which 10 countries have the highest average CAPE?"</em></div></div>
+      </div>
+      <div class="chat-bar">
+        <input id="chatInput" placeholder="e.g. Which countries have CAPE above 500 J/kg?" onkeydown="if(event.key==='Enter')sendMsg()">
+        <button class="btn" onclick="sendMsg()">Send</button>
+        <button class="btn btn-sec" onclick="clearChat()">Clear</button>
+      </div>
+    </div>
+    <div class="chat-samples" id="samples">
+      <span class="sample-chip" onclick="askSample(this)">Top 10 countries by temperature</span>
+      <span class="sample-chip" onclick="askSample(this)">Countries with CAPE above 500</span>
+      <span class="sample-chip" onclick="askSample(this)">Germany precipitation forecast</span>
+      <span class="sample-chip" onclick="askSample(this)">Highest wind speed countries</span>
+    </div>
   </div>
 </div>
 
+<!-- DEBUG TAB -->
 <div id="debug" class="tab">
-  <h3>Debug Logs</h3>
-  <button class="btn btn-sec" onclick="loadDebug()">Refresh logs</button>
-  <div id="debugOut" style="margin-top:16px"></div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🔧 Debug Logs</div>
+      <button class="btn btn-sec" onclick="loadDebug()">↻ Refresh</button>
+    </div>
+    <div id="debugOut"></div>
+  </div>
 </div>
 
 <script src="/app.js"></script>
@@ -412,7 +661,7 @@ HTML = """<!DOCTYPE html>
 APP_JS = r"""
 const VARS_LABEL = {
   temperature_2m:'Temperature 2m (K)', wind_u_10m:'Wind U 10m (m/s)',
-  wind_v_10m:'Wind V 10m (m/s)', precipitation:'Precipitation (m)',
+  wind_v_10m:'Wind V 10m (m/s)', total_precipitation:'Precipitation (m)',
   relative_humidity_2m:'Relative Humidity 2m (%)', sea_level_pressure:'Sea Level Pressure (Pa)',
   cape:'CAPE (J/kg)'
 };
@@ -427,16 +676,23 @@ function show(tab, btn) {
 
 async function loadSelects() {
   try {
-    const [vars, hours] = await Promise.all([
+    const [vars, hours, stats] = await Promise.all([
       fetch('/api/variables').then(r=>r.json()),
       fetch('/api/hours').then(r=>r.json()),
+      fetch('/api/stats').then(r=>r.json()).catch(()=>[]),
     ]);
     ['mapVar','trendVar'].forEach(id=>{
       const s = document.getElementById(id);
-      s.innerHTML = vars.map(v=>`<option value="${v}">${VARS_LABEL[v]||v}</option>`).join('');
+      if (s) s.innerHTML = vars.map(v=>`<option value="${v}">${VARS_LABEL[v]||v}</option>`).join('');
     });
     const ms = document.getElementById('mapHour');
-    ms.innerHTML = hours.map(h=>`<option value="${h}">${h}h</option>`).join('');
+    if (ms) ms.innerHTML = hours.map(h=>`<option value="${h}">${h}h</option>`).join('');
+    // KPIs
+    if (Array.isArray(stats) && stats.length) {
+      const countries = new Set(stats.map(d=>d.country_name)).size;
+      document.getElementById('kpi-countries').textContent = countries;
+      document.getElementById('kpi-rows').textContent = (stats.length * vars.length * hours.length).toLocaleString();
+    }
     loadMap(); loadTrend();
   } catch(e) { console.error('loadSelects failed:', e); }
 }
@@ -489,19 +745,19 @@ async function loadTrend() {
 
 let pipelineRunId = null;
 async function triggerPipeline() {
-  document.getElementById('status').textContent = 'Starting...';
-  document.getElementById('status').className = '';
+  const st = document.getElementById('status');
+  const log = document.getElementById('pipelineLog');
+  st.style.display='inline-flex'; st.textContent='⏳ Starting...'; st.className='status-pill';
+  log.style.display='none';
   try {
     const r = await fetch('/api/trigger-pipeline',{method:'POST'}).then(r=>r.json());
     if (r.error) throw new Error(r.error);
     pipelineRunId = r.run_id;
-    document.getElementById('status').textContent = `Run #${r.run_id} started`;
-    document.getElementById('status').className = 'ok';
-    document.getElementById('pipelineLog').textContent = `Run #${r.run_id} in progress...`;
+    st.textContent=`✓ Run #${r.run_id} started`; st.className='status-pill ok';
+    log.style.display='block'; log.textContent=`Run #${r.run_id} in progress…`;
     pollPipeline();
   } catch(e) {
-    document.getElementById('status').textContent = e.message;
-    document.getElementById('status').className = 'err';
+    st.textContent=`✗ ${e.message}`; st.className='status-pill err';
   }
 }
 async function pollPipeline() {
@@ -511,8 +767,9 @@ async function pollPipeline() {
   if (s.state !== 'TERMINATED' && s.state !== 'INTERNAL_ERROR') {
     setTimeout(pollPipeline, 10000);
   } else {
-    document.getElementById('status').textContent = s.result || s.state;
-    document.getElementById('status').className = s.result === 'SUCCESS' ? 'ok' : 'err';
+    const st = document.getElementById('status');
+    st.textContent = s.result === 'SUCCESS' ? '✓ Completed' : `✗ ${s.result||s.state}`;
+    st.className = `status-pill ${s.result==='SUCCESS'?'ok':'err'}`;
   }
 }
 
@@ -528,21 +785,22 @@ async function sendMsg() {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({question:q, conversation_id:convId})
     }).then(r=>r.json());
-    document.querySelector('.bubble.thinking')?.remove();
+    document.querySelector('.msg-bot .thinking')?.closest('.msg-bot')?.remove();
     let html = '';
     if (r.answer) {
       html = r.answer.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       if (html.includes('|')) {
         const lines = html.split('\n');
-        let tbl = '<table style="border-collapse:collapse;font-size:13px;margin-top:8px;">';
-        lines.forEach((ln,i) => {
-          if (ln.match(/^[\|\s\-:]+$/)) return;
+        let tbl = '<div style="overflow-x:auto;margin-top:8px;"><table class="result-table">';
+        let hdr = true;
+        lines.forEach(ln => {
+          if (ln.match(/^[\|\s\-:]+$/)) { hdr=false; return; }
           const cells = ln.split('|').filter((_,j,a)=>j>0&&j<a.length-1);
-          const tag = i===0 ? 'th' : 'td';
-          const style = i===0 ? 'style="padding:4px 8px;border:1px solid #2a2d3a;background:#1c1e26;"' : 'style="padding:4px 8px;border:1px solid #2a2d3a;"';
-          tbl += '<tr>'+cells.map(c=>`<${tag} ${style}>${c.trim()}</${tag}>`).join('')+'</tr>';
+          if (!cells.length) return;
+          const tag = hdr ? 'th' : 'td';
+          tbl += '<tr>'+cells.map(c=>`<${tag}>${c.trim()}</${tag}>`).join('')+'</tr>';
         });
-        tbl += '</table>';
+        tbl += '</table></div>';
         html = tbl;
       }
       if (r.genie_url) html += `<br><small><a href="${r.genie_url}" target="_blank" style="color:#9ca3af;">Open in Genie</a></small>`;
@@ -554,7 +812,7 @@ async function sendMsg() {
     }
     addMsg(html, 'bot');
   } catch(e) {
-    document.querySelector('.bubble.thinking')?.remove();
+    document.querySelector('.msg-bot .thinking')?.closest('.msg-bot')?.remove();
     addMsg('Error: '+e.message, 'bot');
   }
 }
@@ -562,11 +820,23 @@ function addMsg(text, role, cls='') {
   const box = document.getElementById('chatBox');
   const div = document.createElement('div');
   div.className = `msg-${role}`;
-  div.innerHTML = `<span class="bubble ${cls}">${text}</span>`;
+  if (cls === 'thinking') {
+    div.innerHTML = `<div class="bubble thinking"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+  } else {
+    div.innerHTML = `<div class="bubble ${cls}">${text}</div>`;
+  }
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
-function clearChat() { document.getElementById('chatBox').innerHTML=''; convId=null; }
+function clearChat() {
+  document.getElementById('chatBox').innerHTML=
+    '<div class="msg-bot"><div class="bubble">👋 Ask me anything about the GEFS forecast data.</div></div>';
+  convId=null;
+}
+function askSample(el) {
+  document.getElementById('chatInput').value = el.textContent;
+  sendMsg();
+}
 
 async function loadDebug() {
   const r = await fetch('/debug/logs').then(r=>r.text());
