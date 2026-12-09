@@ -405,7 +405,11 @@ HTML = """<!DOCTYPE html>
   <div id="debugOut" style="margin-top:16px"></div>
 </div>
 
-<script>
+<script src="/app.js"></script>
+</body>
+</html>"""
+
+APP_JS = r"""
 const VARS_LABEL = {
   temperature_2m:'Temperature 2m (K)', wind_u_10m:'Wind U 10m (m/s)',
   wind_v_10m:'Wind V 10m (m/s)', precipitation:'Precipitation (m)',
@@ -422,17 +426,19 @@ function show(tab, btn) {
 }
 
 async function loadSelects() {
-  const [vars, hours] = await Promise.all([
-    fetch('/api/variables').then(r=>r.json()),
-    fetch('/api/hours').then(r=>r.json()),
-  ]);
-  ['mapVar','trendVar'].forEach(id=>{
-    const s = document.getElementById(id);
-    s.innerHTML = vars.map(v=>`<option value="${v}">${VARS_LABEL[v]||v}</option>`).join('');
-  });
-  const ms = document.getElementById('mapHour');
-  ms.innerHTML = hours.map(h=>`<option value="${h}">${h}h</option>`).join('');
-  loadMap(); loadTrend();
+  try {
+    const [vars, hours] = await Promise.all([
+      fetch('/api/variables').then(r=>r.json()),
+      fetch('/api/hours').then(r=>r.json()),
+    ]);
+    ['mapVar','trendVar'].forEach(id=>{
+      const s = document.getElementById(id);
+      s.innerHTML = vars.map(v=>`<option value="${v}">${VARS_LABEL[v]||v}</option>`).join('');
+    });
+    const ms = document.getElementById('mapHour');
+    ms.innerHTML = hours.map(h=>`<option value="${h}">${h}h</option>`).join('');
+    loadMap(); loadTrend();
+  } catch(e) { console.error('loadSelects failed:', e); }
 }
 
 async function loadMap() {
@@ -460,10 +466,6 @@ async function loadMap() {
 async function loadTrend() {
   const country = document.getElementById('trendCountry').value;
   const v = document.getElementById('trendVar').value;
-  const data = await fetch(`/api/stats?variable=${v}&hour=-1`).then(()=>null).catch(()=>null);
-  // fetch all hours for one country
-  const rows = await fetch(`/api/stats?variable=${v}&hour=0`).then(r=>r.json());
-  // Need multi-hour data — query each hour
   const hours = [0,24,48,72,96,120];
   const pts = await Promise.all(hours.map(h=>
     fetch(`/api/stats?variable=${v}&hour=${h}`).then(r=>r.json())
@@ -529,7 +531,6 @@ async function sendMsg() {
     document.querySelector('.bubble.thinking')?.remove();
     let html = '';
     if (r.answer) {
-      // render simple markdown table
       html = r.answer.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       if (html.includes('|')) {
         const lines = html.split('\n');
@@ -544,10 +545,10 @@ async function sendMsg() {
         tbl += '</table>';
         html = tbl;
       }
-      if (r.genie_url) html += `<br><small><a href="${r.genie_url}" target="_blank" style="color:#9ca3af;">Open in Genie ↗</a></small>`;
+      if (r.genie_url) html += `<br><small><a href="${r.genie_url}" target="_blank" style="color:#9ca3af;">Open in Genie</a></small>`;
     } else if (r.error) {
       html = `<span style="color:#f87171;">${r.error}</span>`;
-      if (r.genie_url) html += ` — <a href="${r.genie_url}" target="_blank" style="color:#ff6b35;">Open Genie ↗</a>`;
+      if (r.genie_url) html += ` <a href="${r.genie_url}" target="_blank" style="color:#ff6b35;">Open Genie</a>`;
     } else {
       html = JSON.stringify(r).slice(0,300);
     }
@@ -572,10 +573,13 @@ async function loadDebug() {
   document.getElementById('debugOut').innerHTML = r;
 }
 
-loadSelects();
-</script>
-</body>
-</html>"""
+document.addEventListener('DOMContentLoaded', loadSelects);
+"""
+
+@app.route("/app.js")
+def serve_js():
+    return Response(APP_JS, mimetype="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
 
 @app.route("/favicon.ico")
 def favicon():
