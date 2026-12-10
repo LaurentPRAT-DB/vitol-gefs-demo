@@ -578,7 +578,7 @@ pre{background:var(--surface2);border:1px solid var(--border);padding:16px;
       <div class="controls">
         <div class="ctrl-group">
           <label>Country</label>
-          <input type="text" id="trendCountry" value="Germany" onchange="loadTrend()">
+          <select id="trendCountry" onchange="loadTrend()"></select>
         </div>
         <div class="ctrl-group">
           <label>Variable</label>
@@ -687,11 +687,16 @@ async function loadSelects() {
     });
     const ms = document.getElementById('mapHour');
     if (ms) ms.innerHTML = hours.map(h=>`<option value="${h}">${h}h</option>`).join('');
-    // KPIs
+    // KPIs + country picker
     if (Array.isArray(stats) && stats.length) {
-      const countries = new Set(stats.map(d=>d.country_name)).size;
-      document.getElementById('kpi-countries').textContent = countries;
+      const countrySet = [...new Set(stats.map(d=>d.country_name))].sort();
+      document.getElementById('kpi-countries').textContent = countrySet.length;
       document.getElementById('kpi-rows').textContent = (stats.length * vars.length * hours.length).toLocaleString();
+      const tc = document.getElementById('trendCountry');
+      if (tc) {
+        const prev = tc.value || 'Germany';
+        tc.innerHTML = countrySet.map(c=>`<option value="${c}"${c===prev?' selected':''}>${c}</option>`).join('');
+      }
     }
     loadMap(); loadTrend();
   } catch(e) { console.error('loadSelects failed:', e); }
@@ -705,17 +710,27 @@ async function loadMap() {
   if (data.error) { document.getElementById('mapChart').innerHTML = `<p style="color:#fca5a5">${data.error}</p>`; return; }
   const locs = data.map(d=>d.country_name);
   const vals = data.map(d=>parseFloat(d.avg_value));
-  Plotly.newPlot('mapChart', [{
+  await Plotly.newPlot('mapChart', [{
     type:'choropleth', locations:locs, locationmode:'country names', z:vals,
     colorscale:'RdYlBu', reversescale:true,
     hovertemplate:'<b>%{location}</b><br>%{z:.2f}<extra></extra>',
   }], {
-    title:{text:`${VARS_LABEL[v]||v} — Hour ${h}h`, font:{color:'#fafafa'}},
-    paper_bgcolor:'#0f1117', plot_bgcolor:'#0f1117',
-    geo:{showframe:false, showcoastlines:true, bgcolor:'#0f1117',
-         landcolor:'#1c1e26', coastlinecolor:'#4a5568'},
-    margin:{l:0,r:0,t:40,b:0},
-    coloraxis:{colorbar:{tickfont:{color:'#9ca3af'}}},
+    title:{text:`${VARS_LABEL[v]||v} — Hour ${h}h · Click a country to see its forecast trend`, font:{color:'#94a3b8',size:12}},
+    paper_bgcolor:'#070c18', plot_bgcolor:'#070c18',
+    geo:{showframe:false, showcoastlines:true, bgcolor:'#070c18',
+         landcolor:'#111d30', coastlinecolor:'#1e2d45', showocean:true, oceancolor:'#070c18'},
+    margin:{l:0,r:0,t:30,b:0},
+    coloraxis:{colorbar:{tickfont:{color:'#64748b'},bgcolor:'#0d1424',bordercolor:'#1e2d45'}},
+  });
+  // Country click → switch to trend tab
+  document.getElementById('mapChart').on('plotly_click', function(d) {
+    if (!d.points || !d.points.length) return;
+    const country = d.points[0].location;
+    const tc = document.getElementById('trendCountry');
+    if (tc) { tc.value = country; }
+    const trendBtn = document.querySelector('nav button:nth-child(2)');
+    show('trend', trendBtn);
+    loadTrend();
   });
 }
 
