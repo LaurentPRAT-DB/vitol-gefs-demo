@@ -235,6 +235,69 @@ def job_status(run_id):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+@app.route("/api/admin")
+def api_admin():
+    """Return job run history + cost summary for admin tab."""
+    try:
+        jobs_info = []
+        for jid, label in [
+            (PIPELINE_JOB_ID, "GEFS Forecast Pipeline"),
+            (DATA_INIT_JOB_ID, "GEFS Data Init"),
+        ]:
+            if jid == 0:
+                continue
+            try:
+                runs = w().jobs.list_runs(job_id=jid, limit=1)
+                run = next(iter(runs), None)
+                if run:
+                    s = run.state
+                    duration_s = None
+                    if run.start_time and run.end_time:
+                        duration_s = (run.end_time - run.start_time) // 1000
+                    jobs_info.append({
+                        "label": label,
+                        "job_id": jid,
+                        "run_id": run.run_id,
+                        "state": s.life_cycle_state.value if s and s.life_cycle_state else "UNKNOWN",
+                        "result": s.result_state.value if s and s.result_state else None,
+                        "start_time": run.start_time,
+                        "duration_s": duration_s,
+                    })
+            except Exception:
+                pass
+
+        # Cost: last 7 days DBU usage for this workspace
+        cost_rows = []
+        try:
+            cost_rows = sql("""
+                SELECT sku_name,
+                       ROUND(SUM(usage_quantity), 2) AS dbus
+                FROM system.billing.usage
+                WHERE workspace_id = current_user()
+                   OR 1=1
+                GROUP BY sku_name
+                ORDER BY dbus DESC
+                LIMIT 1
+            """)
+            # Simpler: just get DBU count from job_run_time table
+            cost_rows = sql(f"""
+                SELECT
+                    'Serverless Jobs' AS sku,
+                    COUNT(*) AS runs,
+                    ROUND(SUM(execution_duration)/1000.0/60,1) AS compute_minutes
+                FROM system.lakeflow.job_run_timeline
+                WHERE workspace_id IS NOT NULL
+                  AND period_start_time >= current_date - 7
+                LIMIT 1
+            """)
+        except Exception as ce:
+            cost_rows = [{"note": str(ce)[:120]}]
+
+        return jsonify({"jobs": jobs_info, "cost": cost_rows})
+    except Exception as e:
+        logger.error(traceback.format_exc())
+        return jsonify({"error": str(e)}), 500
+
 _SCHEMA_HINT = f"""
 Tables in {CATALOG}.{SCHEMA}:
 - country_stats(country_name STRING, variable STRING, avg_value DOUBLE, min_value DOUBLE, max_value DOUBLE, run_date DATE, member STRING, forecast_hour INT)
@@ -539,9 +602,8 @@ pre{background:var(--surface2);border:1px solid var(--border);padding:16px;
 <nav>
   <button class="active" onclick="show('map',this)"><span class="nav-icon">🗺</span> World Map</button>
   <button onclick="show('trend',this)"><span class="nav-icon">📈</span> Forecast Trend</button>
-  <button onclick="show('pipeline',this)"><span class="nav-icon">⚡</span> Pipeline</button>
   <button onclick="show('genie',this)"><span class="nav-icon">🤖</span> Ask AI</button>
-  <button onclick="show('debug',this)"><span class="nav-icon">🔧</span> Debug</button>
+  <button onclick="show('admin',this)" style="margin-left:auto;font-size:12px;opacity:.6;"><span class="nav-icon">⚙</span> Admin</button>
 </nav>
 
 <!-- WORLD MAP TAB -->
@@ -590,29 +652,6 @@ pre{background:var(--surface2);border:1px solid var(--border);padding:16px;
   </div>
 </div>
 
-<!-- PIPELINE TAB -->
-<div id="pipeline" class="tab">
-  <div class="card" style="max-width:640px">
-    <div class="card-header">
-      <div>
-        <div class="card-title">⚡ GEFS Forecast Pipeline</div>
-        <div class="card-sub">Ingest GRIB2 → compute country stats → write Delta tables</div>
-      </div>
-    </div>
-    <div class="pipeline-actions">
-      <button class="btn" onclick="triggerPipeline()">▶ Run Pipeline</button>
-      <div id="status" class="status-pill" style="display:none"></div>
-    </div>
-    <div class="pipeline-info">
-      <div class="info-row"><span class="info-key">Catalog</span><span class="info-val">serverless_stable_3n0ihb_catalog</span></div>
-      <div class="info-row"><span class="info-key">Schema</span><span class="info-val">gefs</span></div>
-      <div class="info-row"><span class="info-key">Variables</span><span class="info-val">7 atmospheric</span></div>
-      <div class="info-row"><span class="info-key">Forecast hours</span><span class="info-val">0h → 120h (6 steps)</span></div>
-    </div>
-    <pre id="pipelineLog" style="display:none;margin-top:16px;"></pre>
-  </div>
-</div>
-
 <!-- GENIE TAB -->
 <div id="genie" class="tab">
   <div style="max-width:800px;margin:0 auto;">
@@ -643,14 +682,46 @@ pre{background:var(--surface2);border:1px solid var(--border);padding:16px;
   </div>
 </div>
 
-<!-- DEBUG TAB -->
-<div id="debug" class="tab">
-  <div class="card">
-    <div class="card-header">
-      <div class="card-title">🔧 Debug Logs</div>
-      <button class="btn btn-sec" onclick="loadDebug()">↻ Refresh</button>
+<!-- ADMIN TAB -->
+<div id="admin" class="tab">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;">
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">⚡ Pipeline — Re-process Data</div>
+          <div class="card-sub">Reads existing Parquet from Volume → rebuilds Delta tables</div>
+        </div>
+      </div>
+      <div class="pipeline-actions">
+        <button class="btn" onclick="triggerPipeline()">▶ Run Pipeline</button>
+        <div id="status" class="status-pill" style="display:none"></div>
+      </div>
+      <div class="pipeline-info" style="margin-top:16px;">
+        <div class="info-row"><span class="info-key">Catalog</span><span class="info-val">serverless_stable_3n0ihb_catalog</span></div>
+        <div class="info-row"><span class="info-key">Schema</span><span class="info-val">gefs</span></div>
+        <div class="info-row"><span class="info-key">Variables</span><span class="info-val">7 atmospheric</span></div>
+        <div class="info-row"><span class="info-key">Forecast hours</span><span class="info-val">0h → 120h (6 steps)</span></div>
+      </div>
+      <pre id="pipelineLog" style="display:none;margin-top:12px;font-size:11px;"></pre>
     </div>
-    <div id="debugOut"></div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📊 Job Run History</div>
+        <button class="btn btn-sec" onclick="loadAdmin()" style="font-size:12px;padding:6px 12px;">↻ Refresh</button>
+      </div>
+      <div id="adminJobs"><span style="color:var(--muted);font-size:13px;">Loading…</span></div>
+    </div>
+
+    <div class="card" style="grid-column:1/-1;">
+      <div class="card-header">
+        <div class="card-title">🔧 Application Logs</div>
+        <button class="btn btn-sec" onclick="loadDebug()" style="font-size:12px;padding:6px 12px;">↻ Refresh</button>
+      </div>
+      <div id="debugOut"></div>
+    </div>
+
   </div>
 </div>
 
@@ -672,6 +743,7 @@ function show(tab, btn) {
   document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
   document.getElementById(tab).classList.add('active');
   if (btn) btn.classList.add('active');
+  if (tab === 'admin') loadAdmin();
 }
 
 async function loadSelects() {
@@ -851,6 +923,37 @@ function clearChat() {
 function askSample(el) {
   document.getElementById('chatInput').value = el.textContent;
   sendMsg();
+}
+
+async function loadAdmin() {
+  const el = document.getElementById('adminJobs');
+  if (!el) return;
+  el.innerHTML = '<span style="color:var(--muted);font-size:13px;">Loading…</span>';
+  try {
+    const d = await fetch('/api/admin').then(r=>r.json());
+    if (d.error) { el.innerHTML = `<span style="color:var(--red);font-size:13px;">${d.error}</span>`; return; }
+    let html = '<div style="display:flex;flex-direction:column;gap:10px;">';
+    for (const j of (d.jobs||[])) {
+      const ok = j.result === 'SUCCESS';
+      const running = j.state === 'RUNNING';
+      const icon = running ? '⏳' : ok ? '✓' : j.result ? '✗' : '—';
+      const color = running ? 'var(--amber)' : ok ? 'var(--green)' : j.result ? 'var(--red)' : 'var(--muted)';
+      const dur = j.duration_s != null ? `${Math.floor(j.duration_s/60)}m ${j.duration_s%60}s` : '—';
+      html += `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:13px;font-weight:600;">${j.label}</span>
+          <span style="color:${color};font-size:12px;font-weight:600;">${icon} ${running?'Running':j.result||j.state}</span>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:6px;font-size:12px;color:var(--muted);">
+          <span>Run #${j.run_id}</span>
+          <span>Duration: ${dur}</span>
+        </div>
+      </div>`;
+    }
+    if (!d.jobs?.length) html += '<span style="color:var(--muted);font-size:13px;">No runs found</span>';
+    html += '</div>';
+    el.innerHTML = html;
+  } catch(e) { el.innerHTML = `<span style="color:var(--red);font-size:13px;">Error: ${e.message}</span>`; }
 }
 
 async function loadDebug() {
