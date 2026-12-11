@@ -13,6 +13,8 @@ WAREHOUSE_ID     = os.getenv("SQL_WAREHOUSE_ID", "b868e84cedeb4262")
 PIPELINE_JOB_ID  = int(os.getenv("PIPELINE_JOB_ID", "0"))
 DATA_INIT_JOB_ID = int(os.getenv("DATA_INIT_JOB_ID", "0"))
 GENIE_SPACE_NAME = "GEFS Forecast Analytics"
+CUSTOMER_NAME    = os.getenv("CUSTOMER_NAME", "ACME")
+CUSTOMER_LOGO_URL= os.getenv("CUSTOMER_LOGO_URL", "")  # URL to customer logo image
 GENIE_SPACE_ID   = (os.getenv("DATABRICKS_GENIE_SPACE_ID")
                     or os.getenv("GENIE_SPACE_ID", "01f1f3d93bb114d6b9e6b32aabdb42c3"))
 
@@ -378,7 +380,7 @@ HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GEFS Forecast Analytics · Vitol</title>
+<title>GEFS Forecast Analytics · {customer_name}</title>
 <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -569,10 +571,10 @@ pre{background:var(--surface2);border:1px solid var(--border);padding:16px;
 <body>
 
 <header>
-  <div class="logo">🌍</div>
+  {customer_logo_html}
   <div class="hdr-text">
     <h1>GEFS Forecast Analytics</h1>
-    <p>NOAA Global Ensemble Forecast System · Vitol Energy Demo</p>
+    <p>NOAA Global Ensemble Forecast System · {customer_name} Demo</p>
   </div>
   <div class="hdr-right">
     <div class="badge"><span class="live-dot"></span> <b>Live</b> FEVM · Databricks</div>
@@ -976,7 +978,13 @@ def favicon():
 @app.route("/")
 def index():
     logger.info("GET /")
-    return Response(HTML, mimetype="text/html")
+    if CUSTOMER_LOGO_URL:
+        logo_html = f'<img src="{CUSTOMER_LOGO_URL}" alt="{CUSTOMER_NAME}" style="height:32px;border-radius:6px;object-fit:contain;background:#fff;padding:2px 6px;">'
+    else:
+        initials = "".join(w[0] for w in CUSTOMER_NAME.split()[:2]).upper()
+        logo_html = f'<div class="logo" title="{CUSTOMER_NAME}">{initials}</div>'
+    page = HTML.format(customer_name=CUSTOMER_NAME, customer_logo_html=logo_html)
+    return Response(page, mimetype="text/html")
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8050"))

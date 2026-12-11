@@ -216,14 +216,14 @@ for var, (lo, hi, unit) in SANITY.items():
 print("\n=== 10. Job Registry ===")
 try:
     jobs_list = list(w.jobs.list())
-    vitol_jobs = [j for j in jobs_list if "[VITOL]" in (j.settings.name or "")]
-    ok("vitol_jobs_registered", f"{len(vitol_jobs)} jobs: {[j.settings.name for j in vitol_jobs]}")
-    for job in vitol_jobs:
+    acme_jobs = [j for j in jobs_list if "[ACME]" in (j.settings.name or "")]
+    ok("acme_jobs_registered", f"{len(acme_jobs)} jobs: {[j.settings.name for j in acme_jobs]}")
+    for job in acme_jobs:
         runs = list(w.jobs.list_runs(job_id=job.job_id, limit=1))
         if runs:
             last = runs[0]
             state = last.state.result_state.value if last.state.result_state else "?"
-            ok(f"last_run:{job.settings.name.replace('[VITOL] ','')}", state)
+            ok(f"last_run:{job.settings.name.replace('[ACME] ','')}", state)
         else:
             warn(f"last_run:{job.settings.name}", "no runs yet")
 except Exception as e:

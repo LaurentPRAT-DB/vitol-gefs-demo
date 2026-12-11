@@ -1,4 +1,4 @@
-# GEFS Forecast Demo — Vitol
+# GEFS Forecast Demo — ACME
 
 End-to-end NOAA GEFS forecast processing on Databricks.
 
@@ -44,7 +44,7 @@ databricks workspace import init_scripts/install_gefs_deps.sh \
 
 # deploy bundle
 databricks bundle deploy --profile <PROFILE> \
-  --var catalog=vitol_demo \
+  --var catalog=acme_demo \
   --var schema=gefs
 ```
 

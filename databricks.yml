@@ -25,7 +25,7 @@ resources:
   # ── Data Init Job (run once before pipeline) ─────────────────────────────────
   jobs:
     gefs_data_init:
-      name: "[VITOL] GEFS Data Init"
+      name: "[ACME] GEFS Data Init"
       description: >
         One-time job: downloads NOAA GEFS GRIB2 files from s3://noaa-gefs-pds
         (public, via HTTPS), parses 7 atmospheric variables, and writes Parquet
@@ -66,7 +66,7 @@ resources:
 
   # ── Pipeline Job ──────────────────────────────────────────────────────────────
     gefs_pipeline:
-      name: "[VITOL] GEFS Forecast Pipeline"
+      name: "[ACME] GEFS Forecast Pipeline"
       description: >
         End-to-end NOAA GEFS ingestion and country statistics.
         Reads GRIB2 files from s3://noaa-gefs-pds (public, HTTPS) → Delta tables
@@ -150,7 +150,7 @@ resources:
 
     # ── Genie Setup Job (idempotent) ──────────────────────────────────────────
     gefs_genie_setup:
-      name: "[VITOL] GEFS Genie Setup"
+      name: "[ACME] GEFS Genie Setup"
       description: >
         Idempotent: finds or creates the 'GEFS Forecast Analytics' Genie Space.
         Run once after pipeline populates data. App auto-discovers space by name.
@@ -175,7 +175,7 @@ resources:
 
     # ── E2E Test Job ───────────────────────────────────────────────────────────
     gefs_e2e_test:
-      name: "[VITOL] GEFS E2E Tests"
+      name: "[ACME] GEFS E2E Tests"
       description: >
         End-to-end application tests: app URL, SQL queries, data quality,
         value sanity, job registry, Genie space, and query performance SLAs.

@@ -18,6 +18,10 @@ env:
     value: "8000"
   - name: GENIE_SPACE_ID
     value: "01f1f3d93bb114d6b9e6b32aabdb42c3"
+  - name: CUSTOMER_NAME
+    value: "ACME"
+  - name: CUSTOMER_LOGO_URL
+    value: ""   # Set to a public image URL to show customer logo in header
 
 resources:
   - name: gefs-sql-warehouse

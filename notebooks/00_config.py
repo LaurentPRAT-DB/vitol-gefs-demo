@@ -5,7 +5,7 @@
 # COMMAND ----------
 
 # DBTITLE 1,Pipeline Parameters
-# dbutils.widgets.text("catalog", "vitol_demo")
+# dbutils.widgets.text("catalog", "acme_demo")
 # dbutils.widgets.text("schema", "gefs")
 # dbutils.widgets.text("gefs_date", "20261201")
 # dbutils.widgets.text("gefs_run", "00")
