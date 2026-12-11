@@ -966,6 +966,27 @@ async function loadDebug() {
 document.addEventListener('DOMContentLoaded', loadSelects);
 """
 
+ACME_LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 36" width="120" height="36">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#3b82f6"/>
+      <stop offset="100%" style="stop-color:#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <!-- Diamond mark -->
+  <polygon points="14,4 24,18 14,32 4,18" fill="url(#g)" opacity="0.9"/>
+  <polygon points="14,9 20,18 14,27 8,18" fill="#070c18" opacity="0.4"/>
+  <!-- ACME wordmark -->
+  <text x="32" y="24" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"
+        font-size="17" font-weight="800" letter-spacing="1" fill="#f1f5f9">ACME</text>
+</svg>"""
+
+@app.route("/logo.svg")
+def serve_logo():
+    custom = os.getenv("CUSTOMER_LOGO_SVG", "")
+    return Response(custom or ACME_LOGO_SVG, mimetype="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
 @app.route("/app.js")
 def serve_js():
     return Response(APP_JS, mimetype="application/javascript",

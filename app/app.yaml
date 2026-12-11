@@ -21,7 +21,7 @@ env:
   - name: CUSTOMER_NAME
     value: "ACME"
   - name: CUSTOMER_LOGO_URL
-    value: ""   # Set to a public image URL to show customer logo in header
+    value: "/logo.svg"
 
 resources:
   - name: gefs-sql-warehouse
