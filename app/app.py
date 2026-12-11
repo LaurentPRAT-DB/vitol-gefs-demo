@@ -1004,7 +1004,7 @@ def index():
     else:
         initials = "".join(w[0] for w in CUSTOMER_NAME.split()[:2]).upper()
         logo_html = f'<div class="logo" title="{CUSTOMER_NAME}">{initials}</div>'
-    page = HTML.format(customer_name=CUSTOMER_NAME, customer_logo_html=logo_html)
+    page = HTML.replace("{customer_name}", CUSTOMER_NAME).replace("{customer_logo_html}", logo_html)
     return Response(page, mimetype="text/html")
 
 if __name__ == "__main__":
